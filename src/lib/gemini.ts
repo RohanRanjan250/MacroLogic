@@ -1,0 +1,264 @@
+const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+const API_KEY = 'REDACTED-ROTATED-KEY';
+
+export interface MacroResult {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber?: number;
+  vitaminA?: number;
+  vitaminC?: number;
+  vitaminD?: number;
+  vitaminB12?: number;
+  iron?: number;
+  calcium?: number;
+  sodium?: number;
+  description: string;
+}
+
+const TEXT_PROMPT = `You are a nutrition expert. The user will describe food they ate.
+Estimate the macronutrients AND micronutrients as accurately as possible.
+Return ONLY a valid JSON object with NO markdown formatting, NO backticks, NO explanation. Just the raw JSON:
+{"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "vitaminA": 0, "vitaminC": 0, "vitaminD": 0, "vitaminB12": 0, "iron": 0, "calcium": 0, "sodium": 0, "description": "short name"}
+
+All macro values in grams. Calories in kcal. Vitamins: A in mcg, C in mg, D in mcg, B12 in mcg. Iron in mg, Calcium in mg, Sodium in mg.
+Be realistic with Indian portion sizes.
+
+User's food: `;
+
+const PHOTO_PROMPT = `You are a nutrition facts label reader. The user has taken a photo of a nutrition facts label on food packaging.
+Extract ALL the nutritional information visible on this label.
+Return ONLY a valid JSON object with NO markdown formatting, NO backticks, NO explanation. Just the raw JSON:
+{"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "vitaminA": 0, "vitaminC": 0, "vitaminD": 0, "vitaminB12": 0, "iron": 0, "calcium": 0, "sodium": 0, "description": "product name"}
+
+All macro values in grams. Calories in kcal. Vitamins: A in mcg, C in mg, D in mcg, B12 in mcg. Iron in mg, Calcium in mg, Sodium in mg.
+If a value is not on the label, use 0. Read the label carefully.`;
+
+export async function estimateMacros(foodDescription: string): Promise<MacroResult> {
+  console.log('[Gemini] Estimating macros for:', foodDescription);
+  try {
+    const body = {
+      contents: [{
+        parts: [{ text: TEXT_PROMPT + foodDescription }],
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 512,
+      },
+    };
+    console.log('[Gemini] Request URL:', `${GEMINI_ENDPOINT}?key=${API_KEY.substring(0, 10)}...`);
+
+    const response = await fetch(`${GEMINI_ENDPOINT}?key=${API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    console.log('[Gemini] Response status:', response.status);
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.warn('[Gemini] API error:', errText);
+      return mockEstimate(foodDescription);
+    }
+
+    const data = await response.json();
+    console.log('[Gemini] Response data:', JSON.stringify(data).substring(0, 200));
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    console.log('[Gemini] Raw text:', text);
+    return parseResult(text, foodDescription);
+  } catch (e) {
+    console.warn('[Gemini] Call failed:', e);
+    return mockEstimate(foodDescription);
+  }
+}
+
+export async function estimateFromPhoto(base64Image: string): Promise<MacroResult> {
+  console.log('[Gemini] Scanning photo, base64 length:', base64Image.length);
+  try {
+    const body = {
+      contents: [{
+        parts: [
+          { text: PHOTO_PROMPT },
+          {
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: base64Image,
+            },
+          },
+        ],
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 512,
+      },
+    };
+
+    const response = await fetch(`${GEMINI_ENDPOINT}?key=${API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    console.log('[Gemini Photo] Response status:', response.status);
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.warn('[Gemini Photo] API error:', errText);
+      return { calories: 0, protein: 0, carbs: 0, fat: 0, description: 'Failed to read label' };
+    }
+
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    console.log('[Gemini Photo] Raw text:', text);
+    return parseResult(text, 'Nutrition Label');
+  } catch (e) {
+    console.warn('[Gemini Photo] Call failed:', e);
+    return { calories: 0, protein: 0, carbs: 0, fat: 0, description: 'Failed to read label' };
+  }
+}
+
+function parseResult(text: string, fallbackDesc: string): MacroResult {
+  // Try to extract JSON from the response
+  const cleaned = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    console.warn('[Gemini] No JSON found in:', text);
+    return mockEstimate(fallbackDesc);
+  }
+
+  try {
+    const parsed = JSON.parse(jsonMatch[0]);
+    const result: MacroResult = {
+      calories: Math.round(parsed.calories || 0),
+      protein: Math.round(parsed.protein || 0),
+      carbs: Math.round(parsed.carbs || 0),
+      fat: Math.round(parsed.fat || 0),
+      fiber: Math.round(parsed.fiber || 0),
+      vitaminA: Math.round(parsed.vitaminA || 0),
+      vitaminC: Math.round(parsed.vitaminC || 0),
+      vitaminD: parsed.vitaminD || 0,
+      vitaminB12: parsed.vitaminB12 || 0,
+      iron: parsed.iron || 0,
+      calcium: Math.round(parsed.calcium || 0),
+      sodium: Math.round(parsed.sodium || 0),
+      description: parsed.description || fallbackDesc,
+    };
+    console.log('[Gemini] Parsed result:', result);
+    return result;
+  } catch (e) {
+    console.warn('[Gemini] JSON parse error:', e);
+    return mockEstimate(fallbackDesc);
+  }
+}
+
+function mockEstimate(description: string): MacroResult {
+  const lower = description.toLowerCase();
+  if (lower.includes('egg')) {
+    const count = parseInt(description) || 2;
+    return { calories: count * 78, protein: count * 6, carbs: count * 1, fat: count * 5, fiber: 0, vitaminB12: count * 0.6, iron: count * 0.9, calcium: count * 25, sodium: count * 62, description: `${count} eggs` };
+  }
+  if (lower.includes('rice')) {
+    return { calories: 240, protein: 5, carbs: 53, fat: 1, fiber: 1, description: 'Rice (1 cup)' };
+  }
+  if (lower.includes('chicken')) {
+    return { calories: 280, protein: 42, carbs: 0, fat: 12, fiber: 0, iron: 1.3, description: 'Chicken breast (200g)' };
+  }
+  if (lower.includes('milk') || lower.includes('dudh')) {
+    return { calories: 122, protein: 8, carbs: 12, fat: 5, calcium: 300, vitaminB12: 1.2, vitaminD: 2.5, description: 'Milk (250ml)' };
+  }
+  if (lower.includes('banana') || lower.includes('kela')) {
+    const count = parseFloat(description) || 1;
+    return { calories: Math.round(count * 89), protein: Math.round(count * 1), carbs: Math.round(count * 23), fat: 0, fiber: Math.round(count * 2.6), vitaminC: Math.round(count * 9), description: `${count} banana(s)` };
+  }
+  if (lower.includes('oat')) {
+    return { calories: 350, protein: 12, carbs: 60, fat: 7, fiber: 8, iron: 3.4, description: '90g oats with milk' };
+  }
+  if (lower.includes('roti') || lower.includes('chapati') || lower.includes('roll')) {
+    const count = parseInt(description) || 2;
+    return { calories: count * 150, protein: count * 4, carbs: count * 25, fat: count * 5, fiber: count * 2, iron: count * 1.5, description: `${count} rotis` };
+  }
+  if (lower.includes('paneer')) {
+    return { calories: 265, protein: 18, carbs: 4, fat: 20, calcium: 350, description: 'Paneer (100g)' };
+  }
+  return { calories: 300, protein: 15, carbs: 35, fat: 12, description: description.slice(0, 40) };
+}
+
+// ——— Autofill Micronutrients for Frequent Foods ———
+const MICRO_PROMPT = `You are a nutrition expert. Given a food item and its known macros, estimate the micronutrients.
+Return ONLY a valid JSON object with NO markdown, NO backticks:
+{"fiber": 0, "vitaminC": 0, "iron": 0, "calcium": 0, "sodium": 0}
+
+Values: fiber in g, vitaminC in mg, iron in mg, calcium in mg, sodium in mg.
+Be realistic. If it's a processed food, sodium will be higher. If it's vegetables/fruits, vitaminC will be higher.
+
+Food: `;
+
+export interface MicroResult {
+  fiber: number;
+  vitaminC: number;
+  iron: number;
+  calcium: number;
+  sodium: number;
+}
+
+export async function autofillMicronutrients(
+  foodName: string,
+  macros: { calories: number; protein: number; carbs: number; fat: number; qty: number; unit: string }
+): Promise<MicroResult> {
+  const desc = `${foodName} (${macros.qty}${macros.unit}) — ${macros.calories}kcal, ${macros.protein}g protein, ${macros.carbs}g carbs, ${macros.fat}g fat`;
+  console.log('[Gemini Micro] Autofilling for:', desc);
+
+  try {
+    const body = {
+      contents: [{ parts: [{ text: MICRO_PROMPT + desc }] }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 256 },
+    };
+
+    const response = await fetch(`${GEMINI_ENDPOINT}?key=${API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      console.warn('[Gemini Micro] API error:', response.status);
+      return fallbackMicros(foodName);
+    }
+
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleaned = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+
+    if (!jsonMatch) {
+      console.warn('[Gemini Micro] No JSON found');
+      return fallbackMicros(foodName);
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]);
+    return {
+      fiber: Math.round((parsed.fiber || 0) * 10) / 10,
+      vitaminC: Math.round(parsed.vitaminC || 0),
+      iron: Math.round((parsed.iron || 0) * 10) / 10,
+      calcium: Math.round(parsed.calcium || 0),
+      sodium: Math.round(parsed.sodium || 0),
+    };
+  } catch (e) {
+    console.warn('[Gemini Micro] Failed:', e);
+    return fallbackMicros(foodName);
+  }
+}
+
+function fallbackMicros(name: string): MicroResult {
+  const lower = name.toLowerCase();
+  if (lower.includes('milk')) return { fiber: 0, vitaminC: 0, iron: 0, calcium: 300, sodium: 100 };
+  if (lower.includes('banana')) return { fiber: 2.6, vitaminC: 9, iron: 0.3, calcium: 5, sodium: 1 };
+  if (lower.includes('oat')) return { fiber: 8, vitaminC: 0, iron: 3.4, calcium: 40, sodium: 5 };
+  if (lower.includes('chicken')) return { fiber: 0, vitaminC: 0, iron: 1.3, calcium: 15, sodium: 74 };
+  if (lower.includes('egg')) return { fiber: 0, vitaminC: 0, iron: 1.8, calcium: 50, sodium: 124 };
+  if (lower.includes('rice')) return { fiber: 0.6, vitaminC: 0, iron: 0.2, calcium: 10, sodium: 1 };
+  if (lower.includes('paneer')) return { fiber: 0, vitaminC: 0, iron: 0.2, calcium: 350, sodium: 15 };
+  return { fiber: 1, vitaminC: 2, iron: 0.5, calcium: 20, sodium: 50 };
+}
