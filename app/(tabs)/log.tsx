@@ -1,0 +1,607 @@
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TextInput, Alert,
+  KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions,
+} from 'react-native';
+import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
+import { useStore, FoodEntry, DailyLog } from '../../src/store';
+import GlassCard from '../../src/components/GlassCard';
+import SquircleButton from '../../src/components/SquircleButton';
+import ProgressBar from '../../src/components/ProgressBar';
+import SmartTile from '../../src/components/SmartTile';
+import { estimateMacros } from '../../src/lib/gemini';
+import { LineChart } from 'react-native-chart-kit';
+
+const SCREEN_W = Dimensions.get('window').width;
+const WATER_STEP = 250;
+const CHART_W = SCREEN_W - Spacing.lg * 4;
+
+type TimeRange = '1W' | '1M' | '3M';
+type LogSection = 'budget' | 'quick' | 'ai' | 'eaten' | 'macros' | 'micros';
+
+const SECTIONS: { key: LogSection; label: string; icon: string }[] = [
+  { key: 'budget', label: 'Budget', icon: '📊' },
+  { key: 'quick', label: 'Quick', icon: '⚡' },
+  { key: 'ai', label: 'AI', icon: '🤖' },
+  { key: 'eaten', label: 'Eaten', icon: '📋' },
+  { key: 'macros', label: 'Macros', icon: '📈' },
+  { key: 'micros', label: 'Micros', icon: '🧪' },
+];
+
+export default function LogScreen() {
+  const {
+    profile, dailyLogs, getDailyLog, getOrCreateDailyLog, addDailyLog, updateDailyLog,
+    frequentFoods, setProfile,
+  } = useStore();
+  const today = new Date().toISOString().split('T')[0];
+  const todayLog = getOrCreateDailyLog(today);
+
+  // Active section
+  const [activeSection, setActiveSection] = useState<LogSection>('budget');
+
+  // ——— Weight popup (every 2 days) ———
+  const [showWeightPopup, setShowWeightPopup] = useState(false);
+  const [popupWeight, setPopupWeight] = useState('');
+
+  useEffect(() => {
+    if (!profile) return;
+    const last = profile.lastWeightPromptDate;
+    if (!last) { setShowWeightPopup(true); return; }
+    const daysSince = Math.floor(
+      (new Date(today).getTime() - new Date(last).getTime()) / (1000 * 60 * 60 * 24)
+    );
+    if (daysSince >= 2 && !todayLog.weight) setShowWeightPopup(true);
+  }, [profile, today]);
+
+  const submitWeight = async () => {
+    const w = parseFloat(popupWeight);
+    if (!w || !profile) { setShowWeightPopup(false); return; }
+    await updateDailyLog(today, { weight: w });
+    await setProfile({ ...profile, lastWeightPromptDate: today });
+    setShowWeightPopup(false);
+  };
+
+  const skipWeight = async () => {
+    if (profile) await setProfile({ ...profile, lastWeightPromptDate: today });
+    setShowWeightPopup(false);
+  };
+
+  // ——— Smart Tiles (with micro carry-over) ———
+  const [tileQtys, setTileQtys] = useState<Record<string, number>>({});
+  const handleTileQtyChange = useCallback((foodId: string, qty: number) => {
+    setTileQtys(prev => ({ ...prev, [foodId]: qty }));
+  }, []);
+
+  const activeTileCount = Object.values(tileQtys).filter(q => q > 0).length;
+  const tileTotals = useMemo(() => {
+    let cal = 0, prot = 0, carb = 0, fatG = 0;
+    for (const food of frequentFoods) {
+      const qty = tileQtys[food.id] || 0;
+      if (qty <= 0) continue;
+      const mult = qty / food.defaultQty;
+      cal += food.caloriesPer * food.defaultQty * mult;
+      prot += food.proteinPer * food.defaultQty * mult;
+      carb += food.carbsPer * food.defaultQty * mult;
+      fatG += food.fatPer * food.defaultQty * mult;
+    }
+    return { calories: Math.round(cal), protein: Math.round(prot), carbs: Math.round(carb), fat: Math.round(fatG) };
+  }, [tileQtys, frequentFoods]);
+
+  const syncTiles = async () => {
+    if (activeTileCount === 0) return;
+    const now = new Date();
+    const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+    const newEntries: FoodEntry[] = [];
+    for (const food of frequentFoods) {
+      const qty = tileQtys[food.id] || 0;
+      if (qty <= 0) continue;
+      const mult = qty / food.defaultQty;
+      newEntries.push({
+        id: Date.now().toString() + food.id,
+        time,
+        description: `${food.emoji || ''} ${food.name} (${qty}${food.unit})`,
+        calories: Math.round(food.caloriesPer * food.defaultQty * mult),
+        protein: Math.round(food.proteinPer * food.defaultQty * mult),
+        carbs: Math.round(food.carbsPer * food.defaultQty * mult),
+        fat: Math.round(food.fatPer * food.defaultQty * mult),
+        // Micronutrient carry-over from frequent food
+        fiber: food.fiberPer ? Math.round((food.fiberPer * food.defaultQty * mult) * 10) / 10 : undefined,
+        vitaminC: food.vitaminCPer ? Math.round(food.vitaminCPer * food.defaultQty * mult) : undefined,
+        iron: food.ironPer ? Math.round((food.ironPer * food.defaultQty * mult) * 10) / 10 : undefined,
+        calcium: food.calciumPer ? Math.round(food.calciumPer * food.defaultQty * mult) : undefined,
+        sodium: food.sodiumPer ? Math.round(food.sodiumPer * food.defaultQty * mult) : undefined,
+        source: 'tile',
+      });
+    }
+    const entries = [...todayLog.foodEntries, ...newEntries];
+    const totals = recalcTotals(entries);
+    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
+    setTileQtys({});
+    Alert.alert('✅ Synced!', `Added ${newEntries.length} items.`);
+  };
+
+  // ——— AI Food Logger ———
+  const [aiInput, setAiInput] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<any>(null);
+
+  const handleAiEstimate = async () => {
+    if (!aiInput.trim()) return;
+    setAiLoading(true);
+    try { setAiResult(await estimateMacros(aiInput)); }
+    catch { Alert.alert('Error', 'Failed to estimate macros.'); }
+    setAiLoading(false);
+  };
+
+  const addAiResult = async () => {
+    if (!aiResult) return;
+    const now = new Date();
+    const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+    const entry: FoodEntry = {
+      id: Date.now().toString(), time,
+      description: aiResult.description,
+      calories: aiResult.calories, protein: aiResult.protein,
+      carbs: aiResult.carbs, fat: aiResult.fat,
+      fiber: aiResult.fiber, vitaminA: aiResult.vitaminA,
+      vitaminC: aiResult.vitaminC, vitaminD: aiResult.vitaminD,
+      vitaminB12: aiResult.vitaminB12, iron: aiResult.iron,
+      calcium: aiResult.calcium, sodium: aiResult.sodium,
+      source: 'ai',
+    };
+    const entries = [...todayLog.foodEntries, entry];
+    const totals = recalcTotals(entries);
+    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
+    setAiResult(null); setAiInput('');
+    Alert.alert('✅ Added', `${entry.description} logged.`);
+  };
+
+  // ——— Water ———
+  const addWater = async () => await updateDailyLog(today, { waterMl: todayLog.waterMl + WATER_STEP });
+  const removeWater = async () => await updateDailyLog(today, { waterMl: Math.max(0, todayLog.waterMl - WATER_STEP) });
+
+  // ——— Rest day ———
+  const toggleRestDay = async () => await updateDailyLog(today, { isRestDay: !todayLog.isRestDay });
+
+  // ——— HISTORY CHARTS ———
+  const [calorieRange, setCalorieRange] = useState<TimeRange>('1W');
+  const [microRange, setMicroRange] = useState<TimeRange>('1W');
+
+  const rangeDays = (r: TimeRange) => r === '1W' ? 7 : r === '1M' ? 30 : 90;
+
+  function getChartData(key: keyof DailyLog, range: TimeRange) {
+    const days = rangeDays(range);
+    const now = new Date();
+    const data: number[] = [];
+    const labels: string[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(now); d.setDate(d.getDate() - i);
+      const ds = d.toISOString().split('T')[0];
+      const log = getDailyLog(ds);
+      data.push((log as any)?.[key] || 0);
+      const step = days <= 7 ? 1 : days <= 30 ? 5 : 15;
+      labels.push(i % step === 0 ? ds.slice(5) : '');
+    }
+    return { data: data.length > 0 ? data : [0], labels };
+  }
+
+  const calorieChart = useMemo(() => getChartData('calories', calorieRange), [dailyLogs, calorieRange]);
+  const proteinChart = useMemo(() => getChartData('protein', calorieRange), [dailyLogs, calorieRange]);
+  const carbChart = useMemo(() => getChartData('carbs', calorieRange), [dailyLogs, calorieRange]);
+  const fatChart = useMemo(() => getChartData('fat', calorieRange), [dailyLogs, calorieRange]);
+  const waterChart = useMemo(() => getChartData('waterMl', calorieRange), [dailyLogs, calorieRange]);
+
+  const vitCChart = useMemo(() => getChartData('vitaminC', microRange), [dailyLogs, microRange]);
+  const ironChart = useMemo(() => getChartData('iron', microRange), [dailyLogs, microRange]);
+  const calciumChart = useMemo(() => getChartData('calcium', microRange), [dailyLogs, microRange]);
+  const fiberChart = useMemo(() => getChartData('fiber', microRange), [dailyLogs, microRange]);
+
+  const budget = profile?.calorieBudget || 2500;
+  const waterGlasses = Math.floor(todayLog.waterMl / WATER_STEP);
+
+  const chartConfig = {
+    backgroundColor: 'transparent', backgroundGradientFrom: 'transparent', backgroundGradientTo: 'transparent',
+    decimalPlaces: 0, color: () => Colors.accent, labelColor: () => Colors.textMuted,
+    propsForBackgroundLines: { stroke: Colors.border },
+  };
+
+  function RangeSelector({ value, onChange }: { value: TimeRange; onChange: (v: TimeRange) => void }) {
+    return (
+      <View style={styles.rangeRow}>
+        {(['1W', '1M', '3M'] as TimeRange[]).map(r => (
+          <TouchableOpacity key={r} style={[styles.rangeBtn, value === r && styles.rangeBtnActive]} onPress={() => onChange(r)}>
+            <Text style={[styles.rangeBtnText, value === r && styles.rangeBtnTextActive]}>{r}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+    );
+  }
+
+  function MiniChart({ data, labels, color, height = 120 }: { data: number[]; labels: string[]; color: string; height?: number }) {
+    if (!data || data.length === 0 || data.every(d => d === 0)) {
+      return <Text style={styles.noData}>No data yet</Text>;
+    }
+    return (
+      <LineChart
+        data={{ labels, datasets: [{ data, color: () => color, strokeWidth: 2 }] }}
+        width={CHART_W} height={height}
+        withDots={false} withInnerLines={false} withOuterLines={false}
+        chartConfig={{ ...chartConfig, color: () => color }}
+        bezier
+        style={{ marginLeft: -16, marginTop: 4 }}
+      />
+    );
+  }
+
+  // ——— Section Renderers ———
+  const renderBudget = () => (
+    <>
+      <GlassCard>
+        <View style={styles.budgetHeader}>
+          <Text style={styles.budgetLabel}>Remaining</Text>
+          <Text style={[styles.budgetValue, { color: todayLog.calories > budget ? Colors.danger : Colors.accent }]}>
+            {Math.max(0, budget - todayLog.calories)} kcal
+          </Text>
+        </View>
+        <ProgressBar value={todayLog.calories / budget} color={todayLog.calories > budget ? Colors.danger : Colors.accent} />
+        <View style={styles.macroMini}>
+          <Text style={[styles.macroTag, { color: Colors.danger }]}>P: {todayLog.protein}g</Text>
+          <Text style={[styles.macroTag, { color: Colors.success }]}>C: {todayLog.carbs}g</Text>
+          <Text style={[styles.macroTag, { color: Colors.warning }]}>F: {todayLog.fat}g</Text>
+          {(todayLog.fiber || 0) > 0 && <Text style={[styles.macroTag, { color: Colors.textSecondary }]}>Fiber: {todayLog.fiber}g</Text>}
+        </View>
+      </GlassCard>
+      {/* Water */}
+      <GlassCard>
+        <View style={styles.waterHeader}>
+          <Text style={styles.sectionTitle}>💧 Water</Text>
+          <Text style={styles.waterAmount}>{todayLog.waterMl} / 3000 ml</Text>
+        </View>
+        <ProgressBar value={todayLog.waterMl / 3000} color="#38BDF8" />
+        <View style={styles.waterRow}>
+          <View style={styles.waterGlasses}>
+            {Array.from({ length: 12 }).map((_, i) => (
+              <Text key={i} style={{ fontSize: 16, opacity: i < waterGlasses ? 1 : 0.15 }}>💧</Text>
+            ))}
+          </View>
+          <View style={styles.waterBtns}>
+            <TouchableOpacity style={styles.waterBtn} onPress={removeWater}>
+              <Text style={styles.waterBtnText}>−</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.waterBtn, styles.waterBtnAdd]} onPress={addWater}>
+              <Text style={[styles.waterBtnText, { color: '#38BDF8' }]}>+250ml</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </GlassCard>
+    </>
+  );
+
+  const renderQuickLog = () => (
+    <>
+      {frequentFoods.length > 0 ? (
+        <>
+          <View style={styles.tileGrid}>
+            {frequentFoods.map(food => (
+              <SmartTile key={food.id} food={food} qty={tileQtys[food.id] || 0} checked={!!tileQtys[food.id]} onQtyChange={qty => handleTileQtyChange(food.id, qty)} />
+            ))}
+          </View>
+          {activeTileCount > 0 && (
+            <View style={styles.syncRow}>
+              <Text style={styles.syncSummary}>{activeTileCount} items · {tileTotals.calories} kcal</Text>
+              <SquircleButton title={`Sync All (${activeTileCount})`} variant="success" onPress={syncTiles} style={{ marginTop: 8 }} />
+            </View>
+          )}
+        </>
+      ) : (
+        <GlassCard>
+          <Text style={styles.emptyText}>No frequent foods set up. Add them in Settings → Frequent Foods.</Text>
+        </GlassCard>
+      )}
+    </>
+  );
+
+  const renderAiLogger = () => (
+    <GlassCard glow>
+      <Text style={styles.sectionTitle}>🤖 AI Food Logger</Text>
+      <TextInput
+        style={[styles.input, styles.aiInput]}
+        value={aiInput} onChangeText={setAiInput}
+        placeholder='"2 eggs, 90g oats with milk, 1 banana"'
+        placeholderTextColor={Colors.textMuted} multiline
+      />
+      <SquircleButton title={aiLoading ? 'Estimating...' : 'Estimate Macros'} onPress={handleAiEstimate} loading={aiLoading} style={{ marginTop: 8 }} />
+      {aiResult && (
+        <View style={styles.aiResult}>
+          <Text style={styles.aiResultTitle}>{aiResult.description}</Text>
+          <View style={styles.aiMacroRow}>
+            <Text style={[styles.aiMacro, { color: Colors.accent }]}>{aiResult.calories} kcal</Text>
+            <Text style={[styles.aiMacro, { color: Colors.danger }]}>P: {aiResult.protein}g</Text>
+            <Text style={[styles.aiMacro, { color: Colors.success }]}>C: {aiResult.carbs}g</Text>
+            <Text style={[styles.aiMacro, { color: Colors.warning }]}>F: {aiResult.fat}g</Text>
+          </View>
+          {(aiResult.fiber || aiResult.vitaminC || aiResult.iron || aiResult.calcium) ? (
+            <View style={styles.microRow}>
+              {aiResult.fiber > 0 && <Text style={styles.microTag}>Fiber: {aiResult.fiber}g</Text>}
+              {aiResult.vitaminC > 0 && <Text style={styles.microTag}>Vit C: {aiResult.vitaminC}mg</Text>}
+              {aiResult.vitaminB12 > 0 && <Text style={styles.microTag}>B12: {aiResult.vitaminB12}mcg</Text>}
+              {aiResult.iron > 0 && <Text style={styles.microTag}>Iron: {aiResult.iron}mg</Text>}
+              {aiResult.calcium > 0 && <Text style={styles.microTag}>Ca: {aiResult.calcium}mg</Text>}
+            </View>
+          ) : null}
+          <SquircleButton title="✅ Add to Today" variant="success" onPress={addAiResult} style={{ marginTop: Spacing.sm }} />
+        </View>
+      )}
+    </GlassCard>
+  );
+
+  const renderEaten = () => (
+    <>
+      {todayLog.foodEntries.length > 0 ? (
+        <GlassCard>
+          {todayLog.foodEntries.map((entry, idx) => (
+            <View key={entry.id || idx} style={styles.foodLogItem}>
+              <View style={styles.foodLogLeft}>
+                <Text style={styles.foodLogTime}>{entry.time}</Text>
+                <Text style={styles.foodLogSourceBadge}>
+                  {entry.source === 'ai' ? '🤖' : entry.source === 'photo' ? '📸' : entry.source === 'tile' ? '⚡' : '✏️'}
+                </Text>
+              </View>
+              <View style={styles.foodLogCenter}>
+                <Text style={styles.foodLogName} numberOfLines={1}>{entry.description}</Text>
+                <View style={styles.foodLogMacros}>
+                  <Text style={[styles.foodLogMacro, { color: Colors.accent }]}>{entry.calories}kcal</Text>
+                  <Text style={[styles.foodLogMacro, { color: Colors.danger }]}>P:{entry.protein}</Text>
+                  <Text style={[styles.foodLogMacro, { color: Colors.success }]}>C:{entry.carbs}</Text>
+                  <Text style={[styles.foodLogMacro, { color: Colors.warning }]}>F:{entry.fat}</Text>
+                </View>
+              </View>
+            </View>
+          ))}
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>Total</Text>
+            <Text style={[styles.totalValue, { color: Colors.accent }]}>{todayLog.calories} kcal</Text>
+            <Text style={[styles.totalValue, { color: Colors.danger }]}>P: {todayLog.protein}g</Text>
+            <Text style={[styles.totalValue, { color: Colors.success }]}>C: {todayLog.carbs}g</Text>
+          </View>
+        </GlassCard>
+      ) : (
+        <GlassCard>
+          <Text style={styles.emptyText}>Nothing logged yet today. Use Quick Log or AI Logger!</Text>
+        </GlassCard>
+      )}
+    </>
+  );
+
+  const renderMacros = () => (
+    <>
+      <RangeSelector value={calorieRange} onChange={setCalorieRange} />
+      <GlassCard><Text style={styles.chartLabel}>🔥 Calories</Text><MiniChart data={calorieChart.data} labels={calorieChart.labels} color={Colors.accent} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>🥩 Protein (g)</Text><MiniChart data={proteinChart.data} labels={proteinChart.labels} color={Colors.danger} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>🍞 Carbs (g)</Text><MiniChart data={carbChart.data} labels={carbChart.labels} color={Colors.success} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>🧈 Fat (g)</Text><MiniChart data={fatChart.data} labels={fatChart.labels} color={Colors.warning} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>💧 Water (ml)</Text><MiniChart data={waterChart.data} labels={waterChart.labels} color="#38BDF8" /></GlassCard>
+    </>
+  );
+
+  const renderMicros = () => (
+    <>
+      <GlassCard>
+        <Text style={styles.chartLabel}>Today</Text>
+        <VitaminBar name="Vitamin C" value={todayLog.vitaminC || 0} unit="mg" target={90} />
+        <VitaminBar name="Vitamin B12" value={todayLog.vitaminB12 || 0} unit="mcg" target={2.4} />
+        <VitaminBar name="Iron" value={todayLog.iron || 0} unit="mg" target={8} />
+        <VitaminBar name="Calcium" value={todayLog.calcium || 0} unit="mg" target={1000} />
+        <VitaminBar name="Fiber" value={todayLog.fiber || 0} unit="g" target={25} />
+        <VitaminBar name="Sodium" value={todayLog.sodium || 0} unit="mg" target={2300} />
+      </GlassCard>
+      <RangeSelector value={microRange} onChange={setMicroRange} />
+      <GlassCard><Text style={styles.chartLabel}>💊 Vitamin C (mg)</Text><MiniChart data={vitCChart.data} labels={vitCChart.labels} color="#FB923C" /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>🩸 Iron (mg)</Text><MiniChart data={ironChart.data} labels={ironChart.labels} color={Colors.danger} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>🦴 Calcium (mg)</Text><MiniChart data={calciumChart.data} labels={calciumChart.labels} color="#E2E8F0" /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>🌾 Fiber (g)</Text><MiniChart data={fiberChart.data} labels={fiberChart.labels} color={Colors.success} /></GlassCard>
+    </>
+  );
+
+  const sectionContent: Record<LogSection, () => JSX.Element> = {
+    budget: renderBudget,
+    quick: renderQuickLog,
+    ai: renderAiLogger,
+    eaten: renderEaten,
+    macros: renderMacros,
+    micros: renderMicros,
+  };
+
+  return (
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {/* Header */}
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.title}>Daily Log</Text>
+            <Text style={styles.date}>
+              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.restDayBtn, todayLog.isRestDay && styles.restDayBtnActive]}
+            onPress={toggleRestDay}
+          >
+            <Text style={styles.restDayText}>{todayLog.isRestDay ? '😴 Rest' : '🏋️'}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* ═══════ HORIZONTAL SECTION TABS ═══════ */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabScroller} contentContainerStyle={styles.tabScrollerContent}>
+          {SECTIONS.map(sec => (
+            <TouchableOpacity
+              key={sec.key}
+              style={[styles.tabBtn, activeSection === sec.key && styles.tabBtnActive]}
+              onPress={() => setActiveSection(sec.key)}
+            >
+              <Text style={styles.tabIcon}>{sec.icon}</Text>
+              <Text style={[styles.tabLabel, activeSection === sec.key && styles.tabLabelActive]}>{sec.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {/* Active section content */}
+        {sectionContent[activeSection]()}
+
+        <View style={{ height: 40 }} />
+      </ScrollView>
+
+      {/* Weight Popup */}
+      <Modal visible={showWeightPopup} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <GlassCard glow style={styles.weightCard}>
+            <Text style={styles.weightTitle}>⚖️ Weigh-In Time!</Text>
+            <Text style={styles.weightDesc}>Log your weight every 2 days to keep the brain accurate.</Text>
+            <TextInput
+              style={[styles.input, styles.weightInput]}
+              value={popupWeight} onChangeText={setPopupWeight}
+              keyboardType="numeric" placeholder="e.g. 75.5"
+              placeholderTextColor={Colors.textMuted} autoFocus
+            />
+            <Text style={styles.weightUnit}>kg</Text>
+            <View style={styles.weightActions}>
+              <TouchableOpacity style={styles.skipBtn} onPress={skipWeight}>
+                <Text style={styles.skipText}>Skip</Text>
+              </TouchableOpacity>
+              <SquircleButton title="Save Weight" onPress={submitWeight} style={{ flex: 1 }} />
+            </View>
+          </GlassCard>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+// ——— Vitamin Progress Bar ———
+function VitaminBar({ name, value, unit, target }: { name: string; value: number; unit: string; target: number }) {
+  const pct = Math.min(100, Math.round((value / target) * 100));
+  const color = pct >= 80 ? Colors.success : pct >= 50 ? Colors.warning : Colors.danger;
+  return (
+    <View style={vitStyles.row}>
+      <Text style={vitStyles.name}>{name}</Text>
+      <View style={vitStyles.barBg}>
+        <View style={[vitStyles.barFill, { width: `${Math.min(100, pct)}%`, backgroundColor: color }]} />
+      </View>
+      <Text style={[vitStyles.value, { color }]}>
+        {typeof value === 'number' && value % 1 !== 0 ? value.toFixed(1) : value}{unit} ({pct}%)
+      </Text>
+    </View>
+  );
+}
+
+function recalcTotals(entries: FoodEntry[]) {
+  let cal = 0, prot = 0, carb = 0, fat = 0, fiber = 0;
+  let vitA = 0, vitC = 0, vitD = 0, vitB12 = 0, iron = 0, calcium = 0, sodium = 0;
+  for (const e of entries) {
+    cal += e.calories; prot += e.protein; carb += e.carbs; fat += e.fat;
+    fiber += e.fiber || 0; vitA += e.vitaminA || 0; vitC += e.vitaminC || 0;
+    vitD += e.vitaminD || 0; vitB12 += e.vitaminB12 || 0;
+    iron += e.iron || 0; calcium += e.calcium || 0; sodium += e.sodium || 0;
+  }
+  return {
+    calories: Math.round(cal), protein: Math.round(prot), carbs: Math.round(carb), fat: Math.round(fat),
+    fiber: Math.round(fiber), vitaminA: Math.round(vitA), vitaminC: Math.round(vitC),
+    vitaminD: Math.round(vitD * 10) / 10, vitaminB12: Math.round(vitB12 * 10) / 10,
+    iron: Math.round(iron * 10) / 10, calcium: Math.round(calcium), sodium: Math.round(sodium),
+  };
+}
+
+const vitStyles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  name: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', width: 90 },
+  barBg: { flex: 1, height: 6, backgroundColor: Colors.surface, borderRadius: 3, marginHorizontal: 8, overflow: 'hidden' },
+  barFill: { height: 6, borderRadius: 3 },
+  value: { fontSize: FontSize.xs, fontWeight: '700', width: 100, textAlign: 'right' },
+});
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.bg },
+  content: { padding: Spacing.lg, paddingTop: 60 },
+
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.md },
+  title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
+  date: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', marginTop: 4 },
+
+  restDayBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1.5, borderColor: Colors.border },
+  restDayBtnActive: { borderColor: Colors.warning, backgroundColor: Colors.warningDim },
+  restDayText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },
+
+  // Section tabs
+  tabScroller: { marginBottom: Spacing.lg },
+  tabScrollerContent: { gap: 8 },
+  tabBtn: {
+    paddingVertical: 10, paddingHorizontal: 16, borderRadius: BorderRadius.lg,
+    backgroundColor: Colors.surface, borderWidth: 1.5, borderColor: Colors.border,
+    alignItems: 'center', minWidth: 65,
+  },
+  tabBtnActive: { borderColor: Colors.accent, backgroundColor: Colors.accentDim },
+  tabIcon: { fontSize: 18, marginBottom: 2 },
+  tabLabel: { color: Colors.textSecondary, fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
+  tabLabelActive: { color: Colors.accent },
+
+  budgetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
+  budgetLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
+  budgetValue: { fontSize: FontSize.lg, fontWeight: '800' },
+  macroMini: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.sm },
+  macroTag: { fontSize: FontSize.xs, fontWeight: '700' },
+
+  waterHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  waterAmount: { color: '#38BDF8', fontSize: FontSize.sm, fontWeight: '700' },
+  waterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: Spacing.sm },
+  waterGlasses: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, flex: 1 },
+  waterBtns: { flexDirection: 'row', gap: 6 },
+  waterBtn: { width: 36, height: 36, borderRadius: 12, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
+  waterBtnAdd: { width: 'auto' as any, paddingHorizontal: 12, borderColor: '#38BDF8' },
+  waterBtnText: { color: Colors.text, fontSize: 16, fontWeight: '700' },
+
+  sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: Spacing.md },
+  tileGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  syncRow: { marginTop: Spacing.md },
+  syncSummary: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', textAlign: 'center' },
+
+  input: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, color: Colors.text, fontSize: FontSize.md, borderWidth: 1, borderColor: Colors.border, fontWeight: '600' },
+  aiInput: { minHeight: 50, textAlignVertical: 'top' },
+  aiResult: { marginTop: Spacing.md, backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md },
+  aiResultTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: 8 },
+  aiMacroRow: { flexDirection: 'row', gap: Spacing.md, flexWrap: 'wrap' },
+  aiMacro: { fontSize: FontSize.sm, fontWeight: '700' },
+  microRow: { flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap', marginTop: 8 },
+  microTag: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '600', backgroundColor: Colors.surfaceLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+
+  foodLogItem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  foodLogLeft: { alignItems: 'center', width: 40 },
+  foodLogTime: { color: Colors.textMuted, fontSize: 10, fontWeight: '700' },
+  foodLogSourceBadge: { fontSize: 14, marginTop: 2 },
+  foodLogCenter: { flex: 1 },
+  foodLogName: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },
+  foodLogMacros: { flexDirection: 'row', gap: 8, marginTop: 3 },
+  foodLogMacro: { fontSize: 10, fontWeight: '700' },
+  totalRow: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.md, paddingTop: Spacing.sm },
+  totalLabel: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '800' },
+  totalValue: { fontSize: FontSize.sm, fontWeight: '700' },
+  emptyText: { color: Colors.textMuted, fontSize: FontSize.sm, textAlign: 'center', paddingVertical: Spacing.lg },
+
+  // Charts
+  rangeRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  rangeBtn: { flex: 1, paddingVertical: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, alignItems: 'center', borderWidth: 1, borderColor: Colors.border },
+  rangeBtnActive: { borderColor: Colors.accent, backgroundColor: Colors.accentDim },
+  rangeBtnText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
+  rangeBtnTextActive: { color: Colors.accent },
+  chartLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700', marginBottom: 4 },
+  noData: { color: Colors.textMuted, fontSize: FontSize.sm, textAlign: 'center', paddingVertical: Spacing.lg },
+
+  // Weight popup
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
+  weightCard: { width: '100%', alignItems: 'center', padding: Spacing.xl },
+  weightTitle: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800', marginBottom: 8 },
+  weightDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, textAlign: 'center', marginBottom: Spacing.lg },
+  weightInput: { width: 150, textAlign: 'center', fontSize: FontSize.xl, fontWeight: '800' },
+  weightUnit: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '700', marginTop: 4 },
+  weightActions: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.lg, width: '100%' },
+  skipBtn: { flex: 0.5, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' },
+  skipText: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '700' },
+});
