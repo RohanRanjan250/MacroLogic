@@ -1,0 +1,307 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+
+// ——— Types ———
+
+export interface Profile {
+  height: number;
+  weight: number;
+  age: number;
+  sex: 'male' | 'female';
+  trainingDays: number;
+  intensity: 'sedentary' | 'light' | 'moderate' | 'very_active' | 'extra_active';
+  goal: 'bulk' | 'cut' | 'maintain';
+  bulkStyle?: 'lean' | 'aggressive';
+  targetWeight?: number;
+  targetMonths?: number;
+  bmr: number;
+  tdee: number;
+  calorieBudget: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  onboardingComplete: boolean;
+  learnedExpenditure?: number;
+  lastWeightPromptDate?: string; // for 2-day weight popup
+}
+
+export interface FoodEntry {
+  id: string;
+  time: string;    // HH:MM
+  description: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber?: number;
+  vitaminA?: number;
+  vitaminC?: number;
+  vitaminD?: number;
+  vitaminB12?: number;
+  iron?: number;
+  calcium?: number;
+  sodium?: number;
+  source: 'manual' | 'ai' | 'photo' | 'tile';
+}
+
+export interface DailyLog {
+  date: string;
+  weight?: number;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber?: number;
+  vitaminA?: number;
+  vitaminC?: number;
+  vitaminD?: number;
+  vitaminB12?: number;
+  iron?: number;
+  calcium?: number;
+  sodium?: number;
+  waterMl: number;      // water intake in ml
+  foodEntries: FoodEntry[];
+  isRestDay?: boolean;
+  extras?: { description: string; calories: number; protein: number; carbs: number; fat: number }[];
+}
+
+export interface WorkoutSet {
+  weight: number;
+  reps: number;
+  rpe: number;
+}
+
+export interface ExerciseLog {
+  exerciseId: string;
+  exerciseName: string;
+  sets: WorkoutSet[];
+}
+
+export interface WorkoutLog {
+  id: string;
+  date: string;
+  type: 'push' | 'pull' | 'legs';
+  exercises: ExerciseLog[];
+}
+
+export interface FrequentFood {
+  id: string;
+  name: string;
+  emoji?: string;
+  unit: 'g' | 'ml' | 'unit' | 'scoop';
+  defaultQty: number;
+  caloriesPer: number;
+  proteinPer: number;
+  carbsPer: number;
+  fatPer: number;
+  // Optional micronutrients (per defaultQty)
+  fiberPer?: number;
+  vitaminCPer?: number;
+  ironPer?: number;
+  calciumPer?: number;
+  sodiumPer?: number;
+}
+
+export interface BrainInsight {
+  id: string;
+  date: string;
+  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion';
+  title: string;
+  body: string;
+  actionLabel?: string;
+  actionValue?: any;
+  dismissed?: boolean;
+}
+
+interface StoreContextValue {
+  profile: Profile | null;
+  dailyLogs: DailyLog[];
+  workoutLogs: WorkoutLog[];
+  frequentFoods: FrequentFood[];
+  insights: BrainInsight[];
+  loaded: boolean;
+  setProfile: (p: Profile) => Promise<void>;
+  addDailyLog: (l: DailyLog) => Promise<void>;
+  updateDailyLog: (date: string, l: Partial<DailyLog>) => Promise<void>;
+  getDailyLog: (date: string) => DailyLog | undefined;
+  getOrCreateDailyLog: (date: string) => DailyLog;
+  addWorkoutLog: (w: WorkoutLog) => Promise<void>;
+  addFrequentFood: (f: FrequentFood) => Promise<void>;
+  removeFrequentFood: (id: string) => Promise<void>;
+  updateFrequentFoods: (foods: FrequentFood[]) => Promise<void>;
+  addInsight: (i: BrainInsight) => Promise<void>;
+  dismissInsight: (id: string) => Promise<void>;
+  clearAll: () => Promise<void>;
+}
+
+const KEYS = {
+  profile: 'aurafit_profile',
+  dailyLogs: 'aurafit_daily_logs',
+  workoutLogs: 'aurafit_workout_logs',
+  frequentFoods: 'aurafit_frequents',
+  insights: 'aurafit_insights',
+};
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+function emptyLog(date: string): DailyLog {
+  return {
+    date,
+    calories: 0, protein: 0, carbs: 0, fat: 0,
+    waterMl: 0,
+    foodEntries: [],
+  };
+}
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [profile, setProfileState] = useState<Profile | null>(null);
+  const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
+  const [workoutLogs, setWorkoutLogs] = useState<WorkoutLog[]>([]);
+  const [frequentFoods, setFrequentFoods] = useState<FrequentFood[]>([]);
+  const [insights, setInsights] = useState<BrainInsight[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [p, d, w, f, ins] = await Promise.all([
+          AsyncStorage.getItem(KEYS.profile),
+          AsyncStorage.getItem(KEYS.dailyLogs),
+          AsyncStorage.getItem(KEYS.workoutLogs),
+          AsyncStorage.getItem(KEYS.frequentFoods),
+          AsyncStorage.getItem(KEYS.insights),
+        ]);
+        if (p) setProfileState(JSON.parse(p));
+        if (d) {
+          // Migrate old logs that don't have waterMl/foodEntries
+          const parsed = JSON.parse(d).map((l: any) => ({
+            ...l,
+            waterMl: l.waterMl ?? 0,
+            foodEntries: l.foodEntries ?? [],
+          }));
+          setDailyLogs(parsed);
+        }
+        if (w) setWorkoutLogs(JSON.parse(w));
+        if (f) setFrequentFoods(JSON.parse(f));
+        if (ins) setInsights(JSON.parse(ins));
+      } catch (e) {
+        console.error('Store load error:', e);
+      }
+      setLoaded(true);
+    })();
+  }, []);
+
+  const setProfile = useCallback(async (p: Profile) => {
+    setProfileState(p);
+    await AsyncStorage.setItem(KEYS.profile, JSON.stringify(p));
+  }, []);
+
+  const addDailyLog = useCallback(async (log: DailyLog) => {
+    setDailyLogs(prev => {
+      const idx = prev.findIndex(l => l.date === log.date);
+      let next: DailyLog[];
+      if (idx >= 0) {
+        next = [...prev];
+        next[idx] = log;
+      } else {
+        next = [...prev, log].sort((a, b) => a.date.localeCompare(b.date));
+      }
+      AsyncStorage.setItem(KEYS.dailyLogs, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const updateDailyLog = useCallback(async (date: string, partial: Partial<DailyLog>) => {
+    setDailyLogs(prev => {
+      const idx = prev.findIndex(l => l.date === date);
+      let next: DailyLog[];
+      if (idx >= 0) {
+        next = [...prev];
+        next[idx] = { ...next[idx], ...partial };
+      } else {
+        next = [...prev, { ...emptyLog(date), ...partial }].sort((a, b) => a.date.localeCompare(b.date));
+      }
+      AsyncStorage.setItem(KEYS.dailyLogs, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const getDailyLog = useCallback((date: string) => {
+    return dailyLogs.find(l => l.date === date);
+  }, [dailyLogs]);
+
+  const getOrCreateDailyLog = useCallback((date: string) => {
+    return dailyLogs.find(l => l.date === date) || emptyLog(date);
+  }, [dailyLogs]);
+
+  const addWorkoutLog = useCallback(async (w: WorkoutLog) => {
+    setWorkoutLogs(prev => {
+      const next = [...prev, w].sort((a, b) => a.date.localeCompare(b.date));
+      AsyncStorage.setItem(KEYS.workoutLogs, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const addFrequentFood = useCallback(async (f: FrequentFood) => {
+    setFrequentFoods(prev => {
+      const next = [...prev, f];
+      AsyncStorage.setItem(KEYS.frequentFoods, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const removeFrequentFood = useCallback(async (id: string) => {
+    setFrequentFoods(prev => {
+      const next = prev.filter(f => f.id !== id);
+      AsyncStorage.setItem(KEYS.frequentFoods, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const updateFrequentFoods = useCallback(async (foods: FrequentFood[]) => {
+    setFrequentFoods(foods);
+    await AsyncStorage.setItem(KEYS.frequentFoods, JSON.stringify(foods));
+  }, []);
+
+  const addInsight = useCallback(async (i: BrainInsight) => {
+    setInsights(prev => {
+      const exists = prev.find(p => p.type === i.type && p.date === i.date);
+      if (exists) return prev;
+      const next = [...prev, i].slice(-50);
+      AsyncStorage.setItem(KEYS.insights, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const dismissInsight = useCallback(async (id: string) => {
+    setInsights(prev => {
+      const next = prev.map(i => i.id === id ? { ...i, dismissed: true } : i);
+      AsyncStorage.setItem(KEYS.insights, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const clearAll = useCallback(async () => {
+    setProfileState(null);
+    setDailyLogs([]);
+    setWorkoutLogs([]);
+    setFrequentFoods([]);
+    setInsights([]);
+    await AsyncStorage.multiRemove(Object.values(KEYS));
+  }, []);
+
+  return React.createElement(StoreContext.Provider, {
+    value: {
+      profile, dailyLogs, workoutLogs, frequentFoods, insights, loaded,
+      setProfile, addDailyLog, updateDailyLog, getDailyLog, getOrCreateDailyLog,
+      addWorkoutLog, addFrequentFood, removeFrequentFood, updateFrequentFoods,
+      addInsight, dismissInsight, clearAll,
+    },
+  }, children);
+}
+
+export function useStore(): StoreContextValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be inside StoreProvider');
+  return ctx;
+}
