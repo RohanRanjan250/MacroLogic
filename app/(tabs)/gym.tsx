@@ -32,6 +32,7 @@ export default function GymScreen() {
   const [showPast, setShowPast] = useState(false);
   const [selectedPastDate, setSelectedPastDate] = useState<string | null>(null);
   const [showVolInfo, setShowVolInfo] = useState(false);
+  const [showCalendar, setShowCalendar] = useState(false);
 
   const exercises = useMemo(() => getExercisesByCategory(pplType), [pplType]);
   const exercisesByMuscle = useMemo(() => getExercisesByMuscle(pplType), [pplType]);
@@ -174,9 +175,11 @@ export default function GymScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
           <Text style={styles.title}>Gym Tracker</Text>
-          <View style={styles.streakBadge}>
-            <Text style={styles.flameIconMini}>🎯 {gymStreak} Days</Text>
-          </View>
+          <TouchableOpacity onPress={() => setShowCalendar(true)}>
+            <View style={styles.streakBadge}>
+              <Text style={styles.flameIconMini}>🎯 {gymStreak} Days</Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         {/* PPL Tabs */}
@@ -436,6 +439,75 @@ export default function GymScreen() {
           </GlassCard>
         </View>
       </Modal>
+
+      {/* Streak Calendar Modal */}
+      <Modal visible={showCalendar} transparent animationType="fade">
+        <View style={styles.pickerOverlay}>
+          <View style={[styles.pickerCard, { padding: Spacing.lg }]}>
+            <View style={[styles.pickerHeader, { borderBottomWidth: 0 }]}>
+              <Text style={styles.pickerTitle}>🎯 {gymStreak} Day Streak</Text>
+              <TouchableOpacity onPress={() => setShowCalendar(false)}>
+                <Text style={styles.pickerClose}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: Colors.textSecondary, marginBottom: Spacing.lg, fontSize: FontSize.sm, textAlign: 'center' }}>
+              Your unbroken 4-day-a-week streak visualized across the last 6 weeks.
+            </Text>
+
+            {/* Days of week header */}
+            <View style={{ flexDirection: 'row', marginBottom: 8, gap: 4 }}>
+              {['M','T','W','T','F','S','S'].map((d, i) => (
+                <Text key={i} style={{ flex: 1, textAlign: 'center', color: Colors.textMuted, fontSize: 10, fontWeight: '800' }}>{d}</Text>
+              ))}
+            </View>
+
+            <View style={{ gap: 4 }}>
+              {(() => {
+                const workoutSet = new Set(workoutLogs.map(w => w.date));
+                const t = new Date();
+                t.setHours(0,0,0,0);
+                const dayOfWeek = (t.getDay() + 6) % 7; 
+                const currentWeekMonday = new Date(t);
+                currentWeekMonday.setDate(t.getDate() - dayOfWeek);
+
+                const weeks = [];
+                for(let w = 5; w >= 0; w--) {
+                  const weekMon = new Date(currentWeekMonday);
+                  weekMon.setDate(currentWeekMonday.getDate() - (w * 7));
+                  const days = [];
+                  for(let d = 0; d < 7; d++) {
+                    const ptr = new Date(weekMon);
+                    ptr.setDate(weekMon.getDate() + d);
+                    const diffDays = Math.ceil((t.getTime() - ptr.getTime()) / 86400000);
+                    const isInStreak = diffDays < gymStreak && ptr <= t && diffDays >= 0;
+                    days.push({
+                      dateStr: ptr.toISOString().split('T')[0],
+                      dayNum: ptr.getDate(),
+                      isWorkout: workoutSet.has(ptr.toISOString().split('T')[0]),
+                      isInStreak,
+                      isFuture: ptr > t
+                    });
+                  }
+                  weeks.push(days);
+                }
+
+                return weeks.map((week, wIdx) => (
+                  <View key={wIdx} style={{ flexDirection: 'row', gap: 4 }}>
+                    {week.map(item => (
+                      <View key={item.dateStr} style={[styles.calBox, item.isInStreak && styles.calBoxStreak]}>
+                        <Text style={[styles.calBoxText, item.isInStreak && styles.calBoxTextStreak, item.isFuture && { opacity: 0.2 }]}>
+                          {item.dayNum}
+                        </Text>
+                        {item.isWorkout && <View style={styles.calBoxDot} />}
+                      </View>
+                    ))}
+                  </View>
+                ));
+              })()}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -556,4 +628,12 @@ const styles = StyleSheet.create({
   timerCard: { width: '100%', alignItems: 'center', padding: Spacing.xl },
   timerLabel: { color: Colors.textSecondary, fontSize: FontSize.md, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 2, marginBottom: Spacing.sm },
   timerValue: { color: Colors.accent, fontSize: 72, fontWeight: '900', marginBottom: Spacing.lg },
+
+  // Calendar
+  calBox: { flex: 1, aspectRatio: 1, backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
+  calBoxStreak: { backgroundColor: 'rgba(168,85,247,0.15)', borderColor: Colors.accent },
+  calBoxActive: { backgroundColor: Colors.accentDim },
+  calBoxText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
+  calBoxTextStreak: { color: Colors.accentLight },
+  calBoxDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.success, position: 'absolute', bottom: 4 },
 });

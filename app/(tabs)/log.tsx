@@ -312,31 +312,53 @@ export default function LogScreen() {
   const renderQuickLog = () => (
     <GlassCard style={{ padding: 0 }}>
       {frequentFoods.length > 0 ? (
-        frequentFoods.map((food, idx) => {
-          const cal = Math.round(food.caloriesPer * food.defaultQty);
-          const p = Math.round(food.proteinPer * food.defaultQty);
-          const c = Math.round(food.carbsPer * food.defaultQty);
-          const f = Math.round(food.fatPer * food.defaultQty);
+        <>
+          {frequentFoods.map((food, idx) => {
+            const cal = Math.round(food.caloriesPer * food.defaultQty);
+            const p = Math.round(food.proteinPer * food.defaultQty);
+            const c = Math.round(food.carbsPer * food.defaultQty);
+            const f = Math.round(food.fatPer * food.defaultQty);
+            const qty = tileQtys[food.id] || 0;
 
-          return (
-            <View key={food.id} style={[styles.quickListItem, idx === frequentFoods.length - 1 && { borderBottomWidth: 0 }]}>
-              <Text style={styles.quickListEmoji}>{food.emoji || '🍽️'}</Text>
-              <View style={styles.quickListCenter}>
-                <Text style={styles.quickListName}>{food.name}</Text>
-                <View style={styles.quickListMacros}>
-                  <Text style={styles.quickListMacroText}>{cal} kcal</Text>
-                  <Text style={styles.quickListMacroDot}> • </Text>
-                  <Text style={styles.quickListMacroText}>{p}P {f}F {c}C</Text>
-                  <Text style={styles.quickListMacroDot}> • </Text>
-                  <Text style={styles.quickListMacroText}>{food.defaultQty} {food.unit}</Text>
+            return (
+              <View key={food.id} style={[styles.quickListItem, idx === frequentFoods.length - 1 && activeTileCount === 0 && { borderBottomWidth: 0 }]}>
+                <Text style={styles.quickListEmoji}>{food.emoji || '🍽️'}</Text>
+                <View style={styles.quickListCenter}>
+                  <Text style={styles.quickListName}>{food.name}</Text>
+                  <View style={styles.quickListMacros}>
+                    <Text style={styles.quickListMacroText}>{cal} kcal</Text>
+                    <Text style={styles.quickListMacroDot}> • </Text>
+                    <Text style={styles.quickListMacroText}>{p}P {f}F {c}C</Text>
+                    <Text style={styles.quickListMacroDot}> • </Text>
+                    <Text style={styles.quickListMacroText}>{food.defaultQty} {food.unit}</Text>
+                  </View>
+                </View>
+                <View style={styles.stepperContainer}>
+                  {qty > 0 && (
+                    <>
+                      <TouchableOpacity style={styles.stepperBtn} onPress={() => handleTileQtyChange(food.id, qty - 1)}>
+                        <Text style={styles.stepperIcon}>−</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.stepperValue}>{qty}</Text>
+                    </>
+                  )}
+                  <TouchableOpacity style={[styles.stepperBtn, styles.stepperBtnAdd]} onPress={() => handleTileQtyChange(food.id, qty + 1)}>
+                    <Text style={styles.stepperIconAdd}>+</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-              <TouchableOpacity style={styles.quickListAddBtn} onPress={() => handleInstantAdd(food)}>
-                <Text style={styles.quickListAddIcon}>+</Text>
-              </TouchableOpacity>
+            );
+          })}
+          {activeTileCount > 0 && (
+            <View style={styles.quickSyncRow}>
+              <View style={styles.quickSyncDetails}>
+                <Text style={styles.quickSyncItems}>{activeTileCount} items pending</Text>
+                <Text style={styles.quickSyncCals}>{tileTotals.calories} kcal total</Text>
+              </View>
+              <SquircleButton title="Add Selection" variant="success" onPress={() => { syncTiles(); }} style={{ flex: 1 }} />
             </View>
-          );
-        })
+          )}
+        </>
       ) : (
         <View style={{ padding: Spacing.lg }}>
           <Text style={styles.emptyText}>No frequent foods set up. Add them in Settings → Frequent Foods.</Text>
@@ -622,8 +644,16 @@ const styles = StyleSheet.create({
   quickListMacros: { flexDirection: 'row', alignItems: 'center' },
   quickListMacroText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '500' },
   quickListMacroDot: { color: Colors.textMuted, fontSize: FontSize.sm },
-  quickListAddBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.surfaceLight, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
-  quickListAddIcon: { color: Colors.text, fontSize: 18, fontWeight: '500', marginTop: -2 },
+  stepperContainer: { flexDirection: 'row', alignItems: 'center' },
+  stepperBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
+  stepperBtnAdd: { backgroundColor: Colors.surfaceLight, borderColor: Colors.surfaceLight },
+  stepperIcon: { color: Colors.text, fontSize: 16, fontWeight: '700', marginTop: -2 },
+  stepperIconAdd: { color: Colors.text, fontSize: 18, fontWeight: '700', marginTop: -2 },
+  stepperValue: { width: 30, textAlign: 'center', color: Colors.text, fontSize: FontSize.md, fontWeight: '800' },
+  quickSyncRow: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: 'rgba(168,85,247,0.05)' },
+  quickSyncDetails: { marginRight: Spacing.md },
+  quickSyncItems: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '800', textTransform: 'uppercase' },
+  quickSyncCals: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '900' },
 
   input: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, color: Colors.text, fontSize: FontSize.md, borderWidth: 1, borderColor: Colors.border, fontWeight: '600' },
   aiInput: { minHeight: 50, textAlignVertical: 'top' },
