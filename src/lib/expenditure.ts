@@ -161,3 +161,104 @@ export function getProteinStreak(logs: DailyLog[], targetProtein: number): numbe
   }
   return streak;
 }
+
+/**
+ * Calculate calorie streak (consecutive days hitting budget within 100 kcal)
+ */
+export function getCalorieStreak(logs: DailyLog[], targetCalories: number): number {
+  const sorted = [...logs].sort((a, b) => b.date.localeCompare(a.date));
+  let streak = 0;
+  for (const log of sorted) {
+    if (log.calories > 0 && Math.abs(log.calories - targetCalories) <= 100) {
+      streak++;
+    } else if (log.calories > 0) {
+      break;
+    }
+  }
+  return streak;
+}
+
+/**
+ * Calculate water streak (consecutive days hitting >= 3.5L)
+ */
+export function getWaterStreak(logs: DailyLog[]): number {
+  const sorted = [...logs].sort((a, b) => b.date.localeCompare(a.date));
+  let streak = 0;
+  for (const log of sorted) {
+    if ((log.water || 0) >= 3.5) {
+      streak++;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+/**
+ * Calculate creatine streak (consecutive days taking creatine)
+ */
+export function getCreatineStreak(logs: DailyLog[]): number {
+  const sorted = [...logs].sort((a, b) => b.date.localeCompare(a.date));
+  let streak = 0;
+  for (const log of sorted) {
+    if (log.creatine === true) {
+      streak++;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+/**
+ * Calculate gym streak (active weeks).
+ * A streak is maintained if there are >= 4 workouts in each rolling 7-day window.
+ */
+export function getGymStreak(workoutLogs: { date: string }[]): number {
+  if (workoutLogs.length === 0) return 0;
+  
+  // Create a fast map of workout days
+  const workoutDays = new Set(workoutLogs.map(w => w.date));
+  
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let consecutiveWeeks = 0;
+  
+  // Go back week by week
+  for (let weekOffset = 0; weekOffset < 52; weekOffset++) {
+    let workoutsThisWeek = 0;
+    
+    // Check the 7 days of this specific offset week
+    for (let day = 0; day < 7; day++) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - (weekOffset * 7 + day));
+      const dateStr = d.toISOString().split('T')[0];
+      
+      if (workoutDays.has(dateStr)) {
+        workoutsThisWeek++;
+      }
+    }
+
+    if (workoutsThisWeek >= 4) {
+      consecutiveWeeks++;
+    } else {
+      // If we are looking at week 0 (this current week), it might not have 4 workouts YET.
+      // E.g., it's Wednesday, they only worked out 2 times. We shouldn't break the historical streak
+      // unless the previous week ALSO failed or if it's strictly impossible to hit 4 days.
+      if (weekOffset === 0) {
+        // Technically strict logic would break here. We'll grant week 0 leniency if they can still hit it,
+        // but for simplicity, we just count completed weeks. If week 0 is incomplete, we check week 1.
+        // Wait, if week 1 has 4, the streak is alive.
+        continue;
+      } else if (weekOffset === 1 && consecutiveWeeks === 0) {
+        // If week 0 failed, and week 1 failed, streak is fully dead.
+        break;
+      } else {
+         break;
+      }
+    }
+  }
+
+  return consecutiveWeeks;
+}

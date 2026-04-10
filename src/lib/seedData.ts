@@ -88,26 +88,6 @@ export function generateSeedData(days = 90): { dailyLogs: DailyLog[]; workoutLog
 
     const isRestDay = i % 7 === 0 || i % 7 === 4; // rest on certain days
 
-    const log: DailyLog = {
-      date,
-      weight: i % 2 === 0 ? weight : undefined, // weight every 2 days
-      calories: totals.cal,
-      protein: totals.p,
-      carbs: totals.c,
-      fat: totals.f,
-      fiber: totals.fiber,
-      vitaminA: totals.vitA,
-      vitaminC: totals.vitC,
-      vitaminB12: parseFloat(totals.vitB12.toFixed(1)),
-      iron: parseFloat(totals.iron.toFixed(1)),
-      calcium: totals.calcium,
-      sodium: totals.sodium,
-      waterMl: rand(1500, 3500),
-      foodEntries,
-      isRestDay,
-    };
-    dailyLogs.push(log);
-
     // Workouts on non-rest days (PPL rotation)
     if (!isRestDay) {
       const types: ('push' | 'pull' | 'legs')[] = ['push', 'pull', 'legs'];
@@ -120,7 +100,14 @@ export function generateSeedData(days = 90): { dailyLogs: DailyLog[]; workoutLog
 
       // Progressive overload: weight increases over time
       const baseLift = type === 'legs' ? 80 : type === 'push' ? 60 : 50;
-      const progression = ((days - i) / days) * 15; // gain ~15kg over period
+      let progression = ((days - i) / days) * 15; // gain ~15kg over period
+      let baseRPE = 7;
+
+      // BRAIN V2 TEST DATA: Last 42 days (i <= 42) simulate stalled strength and high fatigue
+      if (i <= 42) {
+        progression = 8; // completely flat progression
+        baseRPE = 8.5; // push rpe closer to 9-10
+      }
 
       const exercises = exerciseNames[type].map((name, exIdx) => ({
         exerciseId: `${type}_${exIdx}`,
@@ -128,7 +115,7 @@ export function generateSeedData(days = 90): { dailyLogs: DailyLog[]; workoutLog
         sets: Array.from({ length: rand(3, 5) }).map(() => ({
           weight: Math.round(baseLift + progression + (exIdx * -10) + rand(-2, 2)),
           reps: rand(6, 12),
-          rpe: randFloat(7, 9.5),
+          rpe: randFloat(baseRPE, baseRPE + 1.5),
         })),
       }));
 
@@ -139,6 +126,30 @@ export function generateSeedData(days = 90): { dailyLogs: DailyLog[]; workoutLog
         exercises,
       });
     }
+
+    // BRAIN V2 TEST DATA: Simulate a massive sodium spike today (i=0) to trigger Noise Filter
+    let simulatedSodium = totals.sodium;
+    if (i === 0) simulatedSodium += 5000;
+
+    const log: DailyLog = {
+      date,
+      weight: i % 2 === 0 ? weight : undefined,
+      calories: totals.cal,
+      protein: totals.p,
+      carbs: totals.c,
+      fat: totals.f,
+      fiber: totals.fiber,
+      vitaminA: totals.vitA,
+      vitaminC: totals.vitC,
+      vitaminB12: parseFloat(totals.vitB12.toFixed(1)),
+      iron: parseFloat(totals.iron.toFixed(1)),
+      calcium: totals.calcium,
+      sodium: simulatedSodium,
+      waterMl: rand(1500, 3500),
+      foodEntries,
+      isRestDay,
+    };
+    dailyLogs.push(log);
   }
 
   const frequentFoods: FrequentFood[] = [

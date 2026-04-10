@@ -23,6 +23,7 @@ export interface Profile {
   onboardingComplete: boolean;
   learnedExpenditure?: number;
   lastWeightPromptDate?: string; // for 2-day weight popup
+  waterRetentionPauseUntil?: number; // timestamp in MS
 }
 
 export interface FoodEntry {
@@ -59,9 +60,12 @@ export interface DailyLog {
   iron?: number;
   calcium?: number;
   sodium?: number;
-  waterMl: number;      // water intake in ml
+  waterMl?: number;      // Deprecated in favor of water? Keeping for parsing safety
+  water?: number;        // water intake in L
+  creatine?: boolean;
   foodEntries: FoodEntry[];
   isRestDay?: boolean;
+  waterRetentionFlag?: boolean; // if true, metabolism adjustments skipped
   extras?: { description: string; calories: number; protein: number; carbs: number; fat: number }[];
 }
 
@@ -102,6 +106,17 @@ export interface FrequentFood {
   sodiumPer?: number;
 }
 
+export interface EpochSnapshot {
+  id: string;
+  startDate: string;
+  endDate: string;
+  trueExpenditure: number;
+  avgRPE: number;
+  weightDelta: number;
+  volumeDelta: number;
+  pwr: number;
+}
+
 export interface BrainInsight {
   id: string;
   date: string;
@@ -119,6 +134,7 @@ interface StoreContextValue {
   workoutLogs: WorkoutLog[];
   frequentFoods: FrequentFood[];
   insights: BrainInsight[];
+  epochSnapshots: EpochSnapshot[];
   loaded: boolean;
   setProfile: (p: Profile) => Promise<void>;
   addDailyLog: (l: DailyLog) => Promise<void>;
@@ -131,6 +147,7 @@ interface StoreContextValue {
   updateFrequentFoods: (foods: FrequentFood[]) => Promise<void>;
   addInsight: (i: BrainInsight) => Promise<void>;
   dismissInsight: (id: string) => Promise<void>;
+  addEpochSnapshot: (e: EpochSnapshot) => Promise<void>;
   clearAll: () => Promise<void>;
 }
 
@@ -140,6 +157,7 @@ const KEYS = {
   workoutLogs: 'aurafit_workout_logs',
   frequentFoods: 'aurafit_frequents',
   insights: 'aurafit_insights',
+  epochs: 'aurafit_epochs',
 };
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -159,17 +177,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [workoutLogs, setWorkoutLogs] = useState<WorkoutLog[]>([]);
   const [frequentFoods, setFrequentFoods] = useState<FrequentFood[]>([]);
   const [insights, setInsights] = useState<BrainInsight[]>([]);
+  const [epochSnapshots, setEpochSnapshots] = useState<EpochSnapshot[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
-        const [p, d, w, f, ins] = await Promise.all([
+        const [p, d, w, f, ins, eps] = await Promise.all([
           AsyncStorage.getItem(KEYS.profile),
           AsyncStorage.getItem(KEYS.dailyLogs),
           AsyncStorage.getItem(KEYS.workoutLogs),
           AsyncStorage.getItem(KEYS.frequentFoods),
           AsyncStorage.getItem(KEYS.insights),
+          AsyncStorage.getItem(KEYS.epochs),
         ]);
         if (p) setProfileState(JSON.parse(p));
         if (d) {
@@ -184,6 +204,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (w) setWorkoutLogs(JSON.parse(w));
         if (f) setFrequentFoods(JSON.parse(f));
         if (ins) setInsights(JSON.parse(ins));
+        if (eps) setEpochSnapshots(JSON.parse(eps));
       } catch (e) {
         console.error('Store load error:', e);
       }
@@ -281,21 +302,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const addEpochSnapshot = useCallback(async (e: EpochSnapshot) => {
+    setEpochSnapshots(prev => {
+      const next = [...prev, e].sort((a, b) => a.startDate.localeCompare(b.startDate));
+      AsyncStorage.setItem(KEYS.epochs, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const clearAll = useCallback(async () => {
     setProfileState(null);
     setDailyLogs([]);
     setWorkoutLogs([]);
     setFrequentFoods([]);
     setInsights([]);
+    setEpochSnapshots([]);
     await AsyncStorage.multiRemove(Object.values(KEYS));
   }, []);
 
   return React.createElement(StoreContext.Provider, {
     value: {
-      profile, dailyLogs, workoutLogs, frequentFoods, insights, loaded,
+      profile, dailyLogs, workoutLogs, frequentFoods, insights, epochSnapshots, loaded,
       setProfile, addDailyLog, updateDailyLog, getDailyLog, getOrCreateDailyLog,
       addWorkoutLog, addFrequentFood, removeFrequentFood, updateFrequentFoods,
-      addInsight, dismissInsight, clearAll,
+      addInsight, dismissInsight, addEpochSnapshot, clearAll,
     },
   }, children);
 }

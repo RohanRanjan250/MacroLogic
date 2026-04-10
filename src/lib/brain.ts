@@ -50,6 +50,26 @@ interface TruthCheckResult {
   newExpenditure: number;
   delta: number;         // how much it shifted
   explanation: string;
+  waterRetentionFlag?: boolean;
+  waterRetentionPauseUntil?: number;
+}
+
+/**
+ * Checks for sudden spikes in carbs or sodium that signify water weight.
+ */
+export function checkWaterRetention(logs: DailyLog[]): boolean {
+  if (logs.length < 8) return false;
+  
+  const today = logs[logs.length - 1];
+  const last7 = logs.slice(-8, -1);
+  
+  const avgCarbs = mean(last7.map(l => l.carbs));
+  const avgSodium = mean(last7.map(l => l.sodium || 0));
+
+  if (avgCarbs > 0 && today.carbs > avgCarbs * 1.4) return true;
+  if (avgSodium > 0 && (today.sodium || 0) > avgSodium * 1.4) return true;
+  
+  return false;
 }
 
 /**
@@ -60,9 +80,28 @@ export function runTruthCheck(
   logs: DailyLog[],
   profile: Profile
 ): TruthCheckResult | null {
-  const recent = logs
+  const sorted = [...logs].sort((a, b) => a.date.localeCompare(b.date));
+  
+  // 1. Noise Filter Check
+  const hasSpike = checkWaterRetention(sorted);
+  if (hasSpike) {
+    // Pause for 48 hours from now
+    return {
+      newExpenditure: profile.learnedExpenditure || profile.tdee,
+      delta: 0,
+      explanation: 'Detected large carb/sodium spike. Pausing expenditure adjustments for 48h to prevent water-weight hunting.',
+      waterRetentionFlag: true,
+      waterRetentionPauseUntil: Date.now() + 48 * 60 * 60 * 1000,
+    };
+  }
+
+  // If we are within the pause window, skip adjustments but don't flag as new spike
+  if (profile.waterRetentionPauseUntil && Date.now() < profile.waterRetentionPauseUntil) {
+    return null;
+  }
+
+  const recent = sorted
     .filter(l => l.weight != null && l.calories > 0)
-    .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-14);
 
   if (recent.length < 7) return null;
@@ -102,7 +141,7 @@ export function runTruthCheck(
   const direction = clamped > 0 ? 'higher' : 'lower';
   const explanation = `Your metabolism is ~${Math.abs(clamped)} kcal/day ${direction} than estimated. Expenditure updated from ${currentExp} → ${newExp} kcal.`;
 
-  return { newExpenditure: newExp, delta: clamped, explanation };
+  return { newExpenditure: newExp, delta: clamped, explanation, waterRetentionFlag: false };
 }
 
 // ——————————————————————————————————————————————
@@ -368,18 +407,176 @@ export function checkMicronutrientGaps(logs: DailyLog[], profile: Profile): Nutr
 }
 
 // ——————————————————————————————————————————————
-// 7. MASTER: Generate All Insights
+// 7. BRAIN V2 STRATEGY ENGINE (21-Day Epochs)
+// ——————————————————————————————————————————————
+
+import { EpochSnapshot } from '../store';
+
+export interface EpochEvaluationResult {
+  snapshot: EpochSnapshot;
+  hardBaselineLock?: number; // New locked baseline if stabilized
+}
+
+export function evaluateEpoch(
+  dailyLogs: DailyLog[],
+  workoutLogs: WorkoutLog[],
+  profile: Profile
+): EpochEvaluationResult | null {
+  if (dailyLogs.length < 21) return null;
+
+  const sortedDaily = [...dailyLogs]
+    .filter(l => l.calories > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+    
+  if (sortedDaily.length < 18) return null;
+
+  const recent21 = sortedDaily.slice(-21);
+  const startDate = recent21[0].date;
+  const endDate = recent21[recent21.length - 1].date;
+
+  const totalCalories = recent21.reduce((sum, l) => sum + l.calories, 0);
+
+  const withWeight = recent21.filter(l => l.weight != null);
+  if (withWeight.length < 5) return null;
+  
+  const smoothed = gaussianSmooth(withWeight.map(l => ({ date: l.date, weight: l.weight! })));
+  const weightDelta = smoothed[smoothed.length - 1].weight - smoothed[0].weight;
+
+  // True Expenditure = (Total Incoming Cals - (Delta * 7700)) / days
+  const days = recent21.length;
+  const trueExpenditure = Math.round((totalCalories - (weightDelta * 7700)) / days);
+
+  // Performance metrics across this epoch
+  let volumeDelta = 0;
+  let avgRPE = 0;
+  let pwr = 0;
+
+  const epochWorkouts = workoutLogs.filter(w => w.date >= startDate && w.date <= endDate);
+  
+  if (epochWorkouts.length > 0) {
+    let totalRpe = 0;
+    let rpeCount = 0;
+    
+    const half = Math.floor(epochWorkouts.length / 2);
+    if (half > 0) {
+       let firstHalfVol = 0;
+       epochWorkouts.slice(0, half).forEach(w => w.exercises.forEach(ex => ex.sets.forEach(s => firstHalfVol += s.weight * s.reps)));
+       let secondHalfVol = 0;
+       epochWorkouts.slice(-half).forEach(w => w.exercises.forEach(ex => ex.sets.forEach(s => secondHalfVol += s.weight * s.reps)));
+       
+       volumeDelta = secondHalfVol - firstHalfVol;
+    }
+
+    epochWorkouts.forEach(w => w.exercises.forEach(ex => ex.sets.forEach(s => {
+      totalRpe += s.rpe;
+      rpeCount++;
+    })));
+
+    avgRPE = rpeCount > 0 ? totalRpe / rpeCount : 0;
+    pwr = weightDelta !== 0 ? volumeDelta / weightDelta : 0;
+  }
+
+  const snapshot: EpochSnapshot = {
+    id: `epoch-${startDate}-to-${endDate}`,
+    startDate,
+    endDate,
+    trueExpenditure,
+    avgRPE,
+    weightDelta,
+    volumeDelta,
+    pwr,
+  };
+
+  // Stabilization check
+  let hardBaselineLock: number | undefined;
+  const currentExp = profile.learnedExpenditure || profile.tdee;
+  if (Math.abs(currentExp - trueExpenditure) <= 100) {
+    hardBaselineLock = trueExpenditure;
+  } else {
+    hardBaselineLock = Math.round((currentExp + trueExpenditure) / 2);
+  }
+
+  return { snapshot, hardBaselineLock };
+}
+
+export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | null {
+  const { weightDelta, volumeDelta, avgRPE } = snapshot;
+  
+  if (avgRPE >= 9.5) {
+    return {
+      id: `strategy-${snapshot.id}`,
+      date: snapshot.endDate,
+      type: 'suggestion',
+      title: '🛡️ Next Block: High Fatigue Detected',
+      body: 'Your fatigue over the last 21 days was extremely high. For the next block, add 20g of Fats for hormonal support and consider shifting to a 4-day split for recovery.',
+    };
+  }
+
+  if (weightDelta > 0.8 * 3) { // more than ~0.8% bodyweight per week across 3 weeks (simplified)
+    return {
+      id: `strategy-${snapshot.id}`,
+      date: snapshot.endDate,
+      type: 'suggestion',
+      title: '🚨 Next Block: Rapid Gain',
+      body: 'Weight is increasing too fast. For the next block, reduce fats by 200 kcal and add 15 minutes of "Cardio Debt" daily.',
+    };
+  }
+
+  if (volumeDelta <= 0 && weightDelta >= 0) {
+    return {
+      id: `strategy-${snapshot.id}`,
+      date: snapshot.endDate,
+      type: 'suggestion',
+      title: '⚡ Next Block: Stagnant Strength (dV/dt ~ 0)',
+      body: 'Your strength velocity has stalled despite eating enough. For the next block, bump carbs by 150 kcal and start with a 1-week 20% deload.',
+    };
+  }
+
+  if (volumeDelta > 0 && weightDelta >= 0) {
+    return {
+      id: `strategy-${snapshot.id}`,
+      date: snapshot.endDate,
+      type: 'suggestion',
+      title: '✅ Next Block: Sweet Spot',
+      body: 'All metrics are completely locked in. Perfect Purity Ratio. MAINTAIN current expenditure baseline and keep grinding.',
+    };
+  }
+
+  return null;
+}
+
+export function checkDeepRecovery(epochSnapshots: EpochSnapshot[]): BrainInsight | null {
+  if (epochSnapshots.length < 2) return null;
+  
+  const last2 = epochSnapshots.slice(-2);
+  const stalledTwice = last2.every(e => e.volumeDelta <= 0 && e.avgRPE > 8.5);
+  
+  if (stalledTwice) {
+    return {
+      id: `deep-recovery-${Date.now()}`,
+      date: new Date().toISOString().split('T')[0],
+      type: 'suggestion',
+      title: '🆘 DEEP RECOVERY MODE INITIATED',
+      body: 'Rohan, you have stalled/regressed for 42 consecutive days. High fatigue + no strength gains. AI Diagnosis: Your nervous system is overtaxed. Move Pull-day to Thursday for the next 21 days to allow total recovery.',
+    };
+  }
+  return null;
+}
+
+// ——————————————————————————————————————————————
+// 8. MASTER: Generate All Insights
 // ——————————————————————————————————————————————
 
 export function generateInsights(
   dailyLogs: DailyLog[],
   workoutLogs: WorkoutLog[],
-  profile: Profile
-): BrainInsight[] {
+  profile: Profile,
+  epochSnapshots: EpochSnapshot[] = []
+): (BrainInsight | null)[] {
   const today = new Date().toISOString().split('T')[0];
-  const insights: BrainInsight[] = [];
+  const insights: (BrainInsight | null)[] = [];
 
-  // Metabolic mirror
+  // 1. Metabolic mirror
   const truth = runTruthCheck(dailyLogs, profile);
   if (truth && truth.delta !== 0) {
     insights.push({
@@ -391,7 +588,7 @@ export function generateInsights(
     });
   }
 
-  // Deload check
+  // 2. Deload check
   const deload = checkDeloadNeeded(workoutLogs);
   if (deload.shouldDeload) {
     insights.push({
@@ -403,7 +600,7 @@ export function generateInsights(
     });
   }
 
-  // Plateau
+  // 3. Plateau
   const plateau = checkPlateau(dailyLogs, profile);
   if (plateau.isPlateaued) {
     insights.push({
@@ -415,7 +612,7 @@ export function generateInsights(
     });
   }
 
-  // Micronutrient gaps
+  // 4. Micronutrient gaps
   const gaps = checkMicronutrientGaps(dailyLogs, profile);
   for (const gap of gaps) {
     insights.push({
@@ -427,7 +624,7 @@ export function generateInsights(
     });
   }
 
-  // Performance correlations
+  // 5. Performance correlations
   const correlations = findPerformanceCorrelations(dailyLogs, workoutLogs);
   for (const corr of correlations.slice(0, 2)) {
     insights.push({
@@ -439,5 +636,8 @@ export function generateInsights(
     });
   }
 
-  return insights;
+  // 6. Deep Recovery Fail-Safe
+  insights.push(checkDeepRecovery(epochSnapshots));
+
+  return insights.filter(Boolean);
 }
