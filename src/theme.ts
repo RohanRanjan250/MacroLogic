@@ -1,35 +1,35 @@
 export const Colors = {
-  // Refined dark palette — cool blue-black layers
-  bg: '#08080C',
-  surface: '#12121A',
-  surfaceLight: '#1C1C28',
-  surfaceElevated: '#24243A',
+  // Pure Black & Dark Glass surfaces
+  bg: '#000000',
+  surface: '#0D0D0D',
+  surfaceLight: '#141414',
+  surfaceElevated: '#1A1A1A',
 
-  // Accent — soft violet → indigo duo
-  accent: '#8B5CF6',
-  accentLight: '#A78BFA',
-  accentDim: 'rgba(139, 92, 246, 0.12)',
-  accentGlow: 'rgba(139, 92, 246, 0.30)',
-  accentSecondary: '#6366F1', // indigo for second data series
+  // Accent — Electric Violet & Indigo
+  accent: '#A855F7',
+  accentLight: '#C084FC',
+  accentDim: 'rgba(168, 85, 247, 0.12)',
+  accentGlow: 'rgba(168, 85, 247, 0.30)',
+  accentSecondary: '#6366F1',
 
   // Semantic
-  success: '#34D399',       // teal-mint green
-  successDim: 'rgba(52, 211, 153, 0.12)',
-  danger: '#F87171',        // soft coral
+  success: '#22C55E',       // Neon Mint
+  successDim: 'rgba(34, 197, 94, 0.12)',
+  danger: '#F87171',        // Coral
   dangerDim: 'rgba(248, 113, 113, 0.12)',
-  warning: '#FBBF24',       // warm amber
+  warning: '#FBBF24',
   warningDim: 'rgba(251, 191, 36, 0.12)',
 
   // Text hierarchy
-  text: '#F1F5F9',           // near-white with slight warmth
-  textSecondary: '#94A3B8',  // slate-400
-  textMuted: '#64748B',      // slate-500
+  text: '#F8FAFC',
+  textSecondary: '#94A3B8',
+  textMuted: '#64748B',
 
   // Borders & glass
-  border: 'rgba(139, 92, 246, 0.06)',
-  borderLight: 'rgba(139, 92, 246, 0.10)',
-  glass: 'rgba(18, 18, 26, 0.75)',
-  glassBorder: 'rgba(139, 92, 246, 0.12)',
+  border: 'rgba(168, 85, 247, 0.1)',
+  borderLight: 'rgba(168, 85, 247, 0.15)',
+  glass: 'rgba(13, 13, 13, 0.85)',
+  glassBorder: 'rgba(168, 85, 247, 0.2)', // 1px subtle border requested
 };
 
 export const Spacing = {

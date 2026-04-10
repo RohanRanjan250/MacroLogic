@@ -4,34 +4,48 @@ import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
 import { useStore } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import StatCard from '../../src/components/StatCard';
-import ProgressBar from '../../src/components/ProgressBar';
-import { calcExpenditure, getWeightTrend, getProteinStreak, checkAutoAdjust } from '../../src/lib/expenditure';
-import { generateInsights, runTruthCheck } from '../../src/lib/brain';
+import SvgRing from '../../src/components/SvgRing';
+import { calcExpenditure, getWeightTrend, getProteinStreak, getCalorieStreak, getWaterStreak, getCreatineStreak, checkAutoAdjust } from '../../src/lib/expenditure';
+import { generateInsights, runTruthCheck, evaluateEpoch } from '../../src/lib/brain';
 import { LineChart } from 'react-native-chart-kit';
 
 const SCREEN_W = Dimensions.get('window').width;
 
 export default function DashboardScreen() {
-  const { profile, dailyLogs, workoutLogs, insights, addInsight, dismissInsight, setProfile } = useStore();
+  const { profile, dailyLogs, workoutLogs, insights, epochSnapshots, addInsight, dismissInsight, setProfile, addEpochSnapshot } = useStore();
 
   const expenditure = useMemo(() => calcExpenditure(dailyLogs), [dailyLogs]);
   const trend = useMemo(() => getWeightTrend(dailyLogs), [dailyLogs]);
-  const proteinStreak = useMemo(
-    () => getProteinStreak(dailyLogs, profile?.protein || 150),
-    [dailyLogs, profile]
-  );
+  const proteinStreak = useMemo(() => getProteinStreak(dailyLogs, profile?.protein || 150), [dailyLogs, profile]);
+  const calorieStreak = useMemo(() => getCalorieStreak(dailyLogs, profile?.calorieBudget || 2500), [dailyLogs, profile]);
+  const waterStreak = useMemo(() => getWaterStreak(dailyLogs), [dailyLogs]);
+  const creatineStreak = useMemo(() => getCreatineStreak(dailyLogs), [dailyLogs]);
+
   const autoAdj = useMemo(
     () => profile ? checkAutoAdjust(dailyLogs, profile) : null,
     [dailyLogs, profile]
   );
 
-  // Run brain on mount / data change
+  const [graphRange, setGraphRange] = React.useState<'1W' | '1M' | '6M' | '1Y' | 'All'>('1M');
+  const [showExpInfo, setShowExpInfo] = React.useState(false);
+
   useEffect(() => {
     if (!profile || dailyLogs.length < 3) return;
 
-    const newInsights = generateInsights(dailyLogs, workoutLogs, profile);
+    // Epoch Evaluation (21-Day Logic)
+    if (dailyLogs.length >= 21) {
+      const evalRes = evaluateEpoch(dailyLogs, workoutLogs, profile);
+      if (evalRes && !epochSnapshots.some(e => e.id === evalRes.snapshot.id)) {
+        addEpochSnapshot(evalRes.snapshot);
+        if (evalRes.hardBaselineLock) {
+          setProfile({ ...profile, learnedExpenditure: evalRes.hardBaselineLock });
+        }
+      }
+    }
+
+    const newInsights = generateInsights(dailyLogs, workoutLogs, profile, epochSnapshots);
     for (const ins of newInsights) {
-      addInsight(ins);
+      if (ins) addInsight(ins);
     }
 
     // Also update learned expenditure
@@ -47,14 +61,17 @@ export default function DashboardScreen() {
     [insights]
   );
 
-  // Today's log
+  // Time & Selection
   const today = new Date().toISOString().split('T')[0];
-  const todayLog = dailyLogs.find(l => l.date === today);
+  const [selectedDate, setSelectedDate] = React.useState(today);
+
+  const selectedLog = dailyLogs.find(l => l.date === selectedDate);
   const budget = profile?.calorieBudget || 2500;
-  const consumed = todayLog?.calories || 0;
+  const consumed = selectedLog?.calories || 0;
   const remaining = Math.max(0, budget - consumed);
 
-  const displayExpenditure = profile?.learnedExpenditure || expenditure;
+  const displayExpenditure = profile?.learnedExpenditure || expenditure || 2500;
+  const calDifference = consumed - displayExpenditure;
 
   const insightColors: Record<string, { bg: string; border: string; icon: string }> = {
     metabolic: { bg: Colors.accentDim, border: Colors.accent, icon: '🧠' },
@@ -65,12 +82,146 @@ export default function DashboardScreen() {
     suggestion: { bg: Colors.accentDim, border: Colors.accent, icon: '💡' },
   };
 
+  // 7-Day Activity Calendar
+  const last7Days = Array.from({ length: 7 }).map((_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const ds = d.toISOString().split('T')[0];
+    const lg = dailyLogs.find(l => l.date === ds);
+    let status: 'tracked' | 'fasting' | 'untracked' = 'untracked';
+    if (lg) {
+      status = lg.calories > 300 ? 'tracked' : 'fasting';
+    }
+    return { date: ds, status, isToday: i === 6, label: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()], dateNum: d.getDate() };
+  });
+
+  const chartData = useMemo(() => {
+    let days = 30;
+    if (graphRange === '1W') days = 7;
+    if (graphRange === '1M') days = 30;
+    if (graphRange === '6M') days = 180;
+    if (graphRange === '1Y') days = 365;
+    if (graphRange === 'All') days = trend.dates.length;
+
+    const sliceDates = trend.dates.slice(-days);
+    const sliceSmoothed = trend.smoothed.slice(-days);
+    const sliceRaw = trend.raw.slice(-days);
+
+    const validRaw = sliceRaw.filter(r => r > 0);
+    const average = validRaw.length > 0 ? (validRaw.reduce((a,b)=>a+b,0) / validRaw.length).toFixed(1) : '—';
+    const difference = validRaw.length > 1 ? (validRaw[validRaw.length-1] - validRaw[0]).toFixed(1) : '—';
+    const dateStr = sliceDates.length > 1 ? `${sliceDates[0]} - ${sliceDates[sliceDates.length-1]}` : '—';
+
+    return { dates: sliceDates, smoothed: sliceSmoothed, raw: sliceRaw, average, difference, dateStr };
+  }, [trend, graphRange]);
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.greeting}>Dashboard</Text>
-      <Text style={styles.subtitle}>
-        {profile?.goal === 'bulk' ? '💪 Bulk Mode' : profile?.goal === 'cut' ? '🔪 Cut Mode' : '⚖️ Maintain'} · Day {dailyLogs.length}
-      </Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.greetingTitle}>🍎 MacroLogic</Text>
+        <View style={styles.streakBadge}>
+          <Text style={styles.flameIconMini}>🎯 {calorieStreak} Days</Text>
+        </View>
+      </View>
+
+      {/* ——— TOP DATE SCROLLER ——— */}
+      <View style={styles.calendarScroll}>
+        {last7Days.map((ds, i) => {
+          const isActive = ds.date === selectedDate;
+          return (
+            <TouchableOpacity key={i} style={styles.calendarScrollerItem} onPress={() => setSelectedDate(ds.date)}>
+              <Text style={styles.calendarDayText}>{ds.label}</Text>
+              <View style={[
+                styles.calendarCircleIcon,
+                isActive && styles.calendarCircleToday,
+                !isActive && ds.status === 'tracked' && { borderColor: Colors.success },
+                !isActive && ds.status === 'fasting' && { borderColor: Colors.warning },
+                !isActive && ds.status === 'untracked' && { borderColor: Colors.surfaceElevated }
+              ]}>
+                <Text style={[styles.calendarNumText, isActive && styles.calendarNumToday]}>{ds.dateNum}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* ——— CENTRAL RINGS (Horizontal Layout) ——— */}
+      <GlassCard style={styles.heroCard}>
+        <View style={styles.heroTextCol}>
+          <View style={styles.heroRowNumbers}>
+            <Text style={styles.heroConsumed}>{consumed}</Text>
+            <Text style={styles.heroTarget}> /{budget}</Text>
+          </View>
+          <Text style={styles.heroLabel}>Calories eaten</Text>
+        </View>
+        <View style={styles.heroRingCol}>
+          <SvgRing 
+            progress={budget > 0 ? consumed / budget : 0} 
+            size={120} 
+            strokeWidth={14} 
+            color={consumed > budget ? Colors.danger : Colors.text}
+            bgColor="rgba(255,255,255,0.1)"
+          >
+            <Text style={styles.heroRingIcon}>🔥</Text>
+          </SvgRing>
+        </View>
+      </GlassCard>
+
+      {/* Micro-Analytic Rings */}
+      <View style={styles.microCardRow}>
+        <GlassCard style={styles.microCard}>
+          <View style={styles.microNumRow}>
+            <Text style={styles.microCardValue}>{Math.round(selectedLog?.protein || 0)}</Text>
+            <Text style={styles.microCardTarget}> /{profile?.protein || 150}g</Text>
+          </View>
+          <Text style={styles.microCardLabel}>Protein eaten</Text>
+          <View style={styles.microRingWrapper}>
+            <SvgRing progress={(selectedLog?.protein || 0) / (profile?.protein || 150)} size={60} strokeWidth={6} color={Colors.danger}>
+              <Text>🐔</Text>
+            </SvgRing>
+          </View>
+        </GlassCard>
+
+        <GlassCard style={styles.microCard}>
+            <View style={styles.microNumRow}>
+            <Text style={styles.microCardValue}>{Math.round(selectedLog?.carbs || 0)}</Text>
+            <Text style={styles.microCardTarget}> /{profile?.carbs || 250}g</Text>
+          </View>
+          <Text style={styles.microCardLabel}>Carbs eaten</Text>
+          <View style={styles.microRingWrapper}>
+            <SvgRing progress={(selectedLog?.carbs || 0) / (profile?.carbs || 250)} size={60} strokeWidth={6} color={Colors.warning}>
+              <Text>🌾</Text>
+            </SvgRing>
+          </View>
+        </GlassCard>
+
+        <GlassCard style={styles.microCard}>
+            <View style={styles.microNumRow}>
+            <Text style={styles.microCardValue}>{Math.round(selectedLog?.fat || 0)}</Text>
+            <Text style={styles.microCardTarget}> /{profile?.fat || 70}g</Text>
+          </View>
+          <Text style={styles.microCardLabel}>Fat eaten</Text>
+          <View style={styles.microRingWrapper}>
+            <SvgRing progress={(selectedLog?.fat || 0) / (profile?.fat || 70)} size={60} strokeWidth={6} color={Colors.accentSecondary}>
+              <Text>🥑</Text>
+            </SvgRing>
+          </View>
+        </GlassCard>
+      </View>
+
+      {/* Primary Stats */}
+      <View style={styles.statRow}>
+        <StatCard label="Expenditure" value={displayExpenditure} unit="kcal" color={Colors.accent} icon="⚡" glow />
+        <StatCard label="Protein Streak" value={proteinStreak} unit="days" color={Colors.success} icon="🔥" />
+      </View>
+
+      {/* Core Habit Streaks */}
+      <View style={[styles.statRow, { marginTop: 0 }]}>
+        <StatCard label="Water (> 3.5L)" value={waterStreak} unit="days" color={Colors.accentLight} icon="💧" />
+        <StatCard label="Creatine" value={creatineStreak} unit="days" color={Colors.warning} icon="💊" />
+      </View>
+
+      
 
       {/* ——— BRAIN INSIGHTS ——— */}
       {activeInsights.length > 0 && (
@@ -100,86 +251,81 @@ export default function DashboardScreen() {
         </>
       )}
 
-      {/* Top stat cards */}
-      <View style={styles.statRow}>
-        <StatCard
-          label="Expenditure"
-          value={displayExpenditure != null ? displayExpenditure : '—'}
-          unit="kcal"
-          color={Colors.accent}
-          icon="⚡"
-          glow
-        />
-        <StatCard
-          label="Protein Streak"
-          value={proteinStreak}
-          unit="days"
-          color={Colors.success}
-          icon="🔥"
-        />
-      </View>
-
-      {/* Today's budget */}
-      <GlassCard>
-        <Text style={styles.cardTitle}>Today's Budget</Text>
-        <View style={styles.budgetRow}>
-          <View style={styles.budgetItem}>
-            <Text style={styles.budgetValue}>{budget}</Text>
-            <Text style={styles.budgetLabel}>Target</Text>
-          </View>
-          <View style={styles.budgetDivider} />
-          <View style={styles.budgetItem}>
-            <Text style={[styles.budgetValue, { color: Colors.success }]}>{consumed}</Text>
-            <Text style={styles.budgetLabel}>Consumed</Text>
-          </View>
-          <View style={styles.budgetDivider} />
-          <View style={styles.budgetItem}>
-            <Text style={[styles.budgetValue, { color: remaining > 0 ? Colors.accent : Colors.danger }]}>
-              {remaining}
+      {/* ——— EXPENDITURE GAP ——— */}
+      {consumed > 0 && (
+        <GlassCard style={{ marginBottom: Spacing.md }}>
+          <View style={styles.heroRowNumbers}>
+            <Text style={[styles.heroConsumed, { fontSize: 28, color: calDifference > 0 ? Colors.danger : Colors.success }]}>
+              {calDifference > 0 ? '+' : ''}{Math.round(calDifference)}
             </Text>
-            <Text style={styles.budgetLabel}>Remaining</Text>
+            <Text style={styles.heroTarget}> kcal Diff</Text>
           </View>
-        </View>
-        <ProgressBar value={consumed / budget} color={consumed > budget ? Colors.danger : Colors.accent} />
-      </GlassCard>
-
-      {/* Macros progress */}
-      {todayLog && (
-        <GlassCard>
-          <Text style={styles.cardTitle}>Today's Macros</Text>
-          <ProgressBar
-            label="Protein"
-            value={(todayLog.protein || 0) / (profile?.protein || 150)}
-            color={Colors.danger}
-            showPercent
-          />
-          <ProgressBar
-            label="Carbs"
-            value={(todayLog.carbs || 0) / (profile?.carbs || 250)}
-            color={Colors.success}
-            showPercent
-          />
-          <ProgressBar
-            label="Fat"
-            value={(todayLog.fat || 0) / (profile?.fat || 70)}
-            color={Colors.warning}
-            showPercent
-          />
+          <Text style={styles.heroLabel}>
+            Difference from your true expenditure ({Math.round(displayExpenditure)}).
+            {calDifference > 0 ? ' (Surplus)' : ' (Deficit)'}
+          </Text>
         </GlassCard>
       )}
 
-      {/* Weight Trend Chart */}
-      {trend.dates.length > 1 && (
+      {/* ——— INSIGHTS & DATA (Trend calculations) ——— */}
+      <View style={{ marginTop: Spacing.lg }}>
+        <Text style={[styles.insightHeader, { marginTop: 0, marginBottom: Spacing.sm }]}>Insights & Data</Text>
         <GlassCard>
-          <Text style={styles.cardTitle}>Weight Trend</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.md }}>
+            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Expenditure Changes</Text>
+            <TouchableOpacity onPress={() => setShowExpInfo(!showExpInfo)} style={styles.infoBtn}>
+              <Text style={styles.infoBtnText}>i</Text>
+            </TouchableOpacity>
+          </View>
+          
+          {showExpInfo && (
+            <View style={styles.infoBubble}>
+              <Text style={styles.infoBubbleText}>
+                Shows raw metabolic deviation (how your body is adapting) by tracking your true expenditure shifts over a 3-day and 7-day trailing window.
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.trendChangeRow}>
+             <Text style={styles.trendChangeLabel}>3-day</Text>
+             {chartData.raw.length >= 3 ? (
+                <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)} kcal</Text>
+             ) : (
+                <Text style={styles.trendChangeValue}>—</Text>
+             )}
+          </View>
+          <View style={[styles.trendChangeRow, { marginTop: Spacing.sm }]}>
+             <Text style={styles.trendChangeLabel}>7-day</Text>
+             {chartData.raw.length >= 7 ? (
+                <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)} kcal</Text>
+             ) : (
+                <Text style={styles.trendChangeValue}>—</Text>
+             )}
+          </View>
+        </GlassCard>
+      </View>
+
+      {/* Weight Trend Chart */}
+      {chartData.dates.length > 1 && (
+        <GlassCard>
+           <View style={styles.graphHeader}>
+            <View>
+              <Text style={styles.graphSmallLabel}>Average</Text>
+              <Text style={styles.graphStatStr}>{chartData.average} <Text style={{fontSize: 12}}>kg</Text></Text>
+              <Text style={styles.graphDateStr}>{chartData.dateStr}</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.graphSmallLabel}>Difference</Text>
+              <Text style={styles.graphStatStr}>{Number(chartData.difference) > 0 ? '+' : ''}{chartData.difference} <Text style={{fontSize: 12}}>kg</Text></Text>
+            </View>
+          </View>
+
           <LineChart
             data={{
-              labels: trend.dates.length > 7
-                ? trend.dates.filter((_, i) => i % Math.ceil(trend.dates.length / 7) === 0)
-                : trend.dates,
+              labels: graphRange === '1W' ? chartData.dates : chartData.dates.filter((_, i) => i % Math.ceil(chartData.dates.length / 5) === 0),
               datasets: [
-                { data: trend.smoothed, color: () => Colors.accent, strokeWidth: 3 },
-                { data: trend.raw, color: () => 'rgba(255,255,255,0.15)', strokeWidth: 1 },
+                { data: chartData.smoothed, color: () => Colors.accent, strokeWidth: 3 },
+                { data: chartData.raw, color: () => 'rgba(255,255,255,0.15)', strokeWidth: 1 },
               ],
             }}
             width={SCREEN_W - Spacing.lg * 2 - Spacing.lg * 2}
@@ -187,18 +333,31 @@ export default function DashboardScreen() {
             withDots={false}
             withInnerLines={false}
             withOuterLines={false}
+            formatXLabel={() => graphRange === '1W' ? '' : '' /* Handled implicitly by missing labels */}
+            withHorizontalLabels={true}
+            withVerticalLabels={graphRange === '1W'}
             chartConfig={{
               backgroundColor: 'transparent',
-              backgroundGradientFrom: 'transparent',
-              backgroundGradientTo: 'transparent',
+              backgroundGradientFrom: Colors.accentSecondary,
+              backgroundGradientFromOpacity: 0.1,
+              backgroundGradientTo: Colors.bg,
+              backgroundGradientToOpacity: 0,
               decimalPlaces: 1,
               color: () => Colors.accent,
               labelColor: () => Colors.textMuted,
-              propsForBackgroundLines: { stroke: Colors.border },
+              propsForBackgroundLines: { stroke: 'rgba(255,255,255,0.05)' },
             }}
             bezier
-            style={{ marginLeft: -16, marginTop: 8 }}
+            style={{ marginLeft: -16, marginTop: 16 }}
           />
+
+          <View style={styles.segmentedControl}>
+            {['1W', '1M', '6M', '1Y', 'All'].map(seg => (
+              <TouchableOpacity key={seg} onPress={() => setGraphRange(seg as any)} style={[styles.segmentBtn, graphRange === seg && styles.segmentBtnActive]}>
+                <Text style={[styles.segmentText, graphRange === seg && styles.segmentTextActive]}>{seg}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </GlassCard>
       )}
 
@@ -219,39 +378,73 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
-  greeting: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
-  subtitle: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', marginTop: 4, marginBottom: Spacing.lg },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
+  greetingTitle: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
+  streakBadge: { backgroundColor: Colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.borderLight },
+  flameIconMini: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
+
+  // Date Scroller
+  calendarScroll: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.xl, paddingHorizontal: 4 },
+  calendarScrollerItem: { alignItems: 'center', gap: 8 },
+  calendarDayText: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700' },
+  calendarCircleIcon: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  calendarCircleToday: { backgroundColor: Colors.text, borderColor: Colors.text },
+  calendarNumText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '800' },
+  calendarNumToday: { color: Colors.bg },
 
   // Brain Insights
-  insightHeader: {
-    color: Colors.text, fontSize: FontSize.lg, fontWeight: '800', marginBottom: Spacing.md,
-  },
-  insightCard: {
-    borderRadius: BorderRadius.lg, borderWidth: 1, padding: Spacing.md,
-    marginBottom: Spacing.sm,
-  },
-  insightTop: {
-    flexDirection: 'row', alignItems: 'center', marginBottom: 6,
-  },
+  insightHeader: { color: Colors.text, fontSize: FontSize.lg, fontWeight: '800', marginBottom: Spacing.md, marginTop: Spacing.lg },
+  insightCard: { borderRadius: BorderRadius.lg, borderWidth: 1, padding: Spacing.md, marginBottom: Spacing.sm },
+  insightTop: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   insightIcon: { fontSize: 18, marginRight: 8 },
   insightTitle: { flex: 1, fontSize: FontSize.sm, fontWeight: '800' },
-  dismissBtn: {
-    width: 24, height: 24, borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center',
-  },
+  dismissBtn: { width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center' },
   dismissText: { color: Colors.textMuted, fontSize: 11, fontWeight: '700' },
   insightBody: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 20 },
 
-  statRow: { flexDirection: 'row', gap: Spacing.sm },
-  cardTitle: {
-    color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700',
-    textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.md,
-  },
-  budgetRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: Spacing.md },
-  budgetItem: { alignItems: 'center' },
-  budgetValue: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800' },
-  budgetLabel: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600', marginTop: 2 },
-  budgetDivider: { width: 1, backgroundColor: Colors.border, marginVertical: 4 },
+  statRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm },
+
+  cardTitle: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.md },
+  infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+  infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
+  infoBubble: { backgroundColor: 'rgba(168,85,247,0.1)', padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: 'rgba(168,85,247,0.3)' },
+  infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+
+  // Central Hero Horizontal Card
+  heroCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: Spacing.xl, borderRadius: BorderRadius.xl },
+  heroTextCol: { flex: 1 },
+  heroRowNumbers: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 4 },
+  heroConsumed: { fontSize: 44, fontWeight: '800', color: Colors.text, letterSpacing: -1 },
+  heroTarget: { fontSize: 18, fontWeight: '700', color: Colors.textSecondary },
+  heroLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textMuted },
+  heroRingCol: { alignItems: 'center', justifyContent: 'center' },
+  heroRingIcon: { fontSize: 24 },
+
+  // Micro Cards
+  microCardRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  microCard: { flex: 1, padding: Spacing.md, borderRadius: BorderRadius.lg, alignItems: 'flex-start' },
+  microNumRow: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 2 },
+  microCardValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text },
+  microCardTarget: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
+  microCardLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textMuted, marginBottom: Spacing.lg },
+  microRingWrapper: { width: '100%', alignItems: 'center' },
+
+  // Graph Data Overlay
+  graphHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.sm },
+  graphSmallLabel: { fontSize: FontSize.xs, color: Colors.textMuted, fontWeight: '700', textTransform: 'uppercase' },
+  graphStatStr: { fontSize: 28, fontWeight: '800', color: Colors.text, marginTop: 2 },
+  graphDateStr: { fontSize: 13, color: Colors.textSecondary, fontWeight: '600', marginTop: 4 },
+
+  segmentedControl: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 8, padding: 4 },
+  segmentBtn: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 6 },
+  segmentBtnActive: { backgroundColor: 'rgba(255,255,255,0.1)' },
+  segmentText: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700' },
+  segmentTextActive: { color: Colors.text, fontWeight: '800' },
+
+  trendChangeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  trendChangeLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
+  trendChangeValue: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '800' },
+
   adjustTitle: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '700', marginBottom: 6 },
   adjustText: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 20 },
   adjustNew: { color: Colors.success, fontSize: FontSize.lg, fontWeight: '800', marginTop: 8 },
