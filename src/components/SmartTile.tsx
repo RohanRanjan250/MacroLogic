@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
 import { Colors, Spacing, FontSize, BorderRadius } from '../theme';
 import { FrequentFood } from '../store';
+import * as Haptics from 'expo-haptics';
 
 interface Props {
   food: FrequentFood;
@@ -21,11 +22,13 @@ export default function SmartTile({ food, onQtyChange, checked, qty }: Props) {
   const isCountable = food.unit === 'unit' || food.unit === 'scoop';
 
   const increment = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const step = isCountable ? 1 : (food.unit === 'ml' ? 50 : 10);
     onQtyChange(qty + step);
   };
 
   const decrement = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const step = isCountable ? 1 : (food.unit === 'ml' ? 50 : 10);
     onQtyChange(Math.max(0, qty - step));
   };
@@ -77,9 +80,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: '46%' as any,
     backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.xl, // Squircle card
     padding: Spacing.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: Colors.border,
     alignItems: 'center',
   },
@@ -89,16 +92,16 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   emoji: {
-    fontSize: 28,
+    fontSize: 32,
     marginBottom: 4,
   },
   name: {
     color: Colors.text,
     fontSize: FontSize.sm,
-    fontWeight: '700',
+    fontWeight: '800',
     textAlign: 'center',
   },
   inputRow: {
@@ -108,8 +111,8 @@ const styles = StyleSheet.create({
     marginVertical: 6,
   },
   stepBtn: {
-    width: 30,
-    height: 30,
+    width: 32,
+    height: 32,
     borderRadius: 10,
     backgroundColor: Colors.surfaceLight,
     alignItems: 'center',
@@ -124,7 +127,7 @@ const styles = StyleSheet.create({
     marginTop: -1,
   },
   qtyInput: {
-    width: 56,
+    width: 48,
     height: 32,
     backgroundColor: Colors.bg,
     borderRadius: BorderRadius.sm,
@@ -138,14 +141,14 @@ const styles = StyleSheet.create({
   },
   unit: {
     color: Colors.textMuted,
-    fontSize: FontSize.xs,
-    fontWeight: '600',
+    fontSize: FontSize.sm,
+    fontWeight: '700',
     marginTop: 2,
   },
   cals: {
     color: Colors.accentLight,
-    fontSize: FontSize.xs,
-    fontWeight: '700',
+    fontSize: FontSize.sm,
+    fontWeight: '800',
     marginTop: 4,
   },
 });

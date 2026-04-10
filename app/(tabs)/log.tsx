@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TextInput, Alert,
-  KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions,
+  KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions, LayoutAnimation,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
 import { useStore, FoodEntry, DailyLog } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
@@ -117,6 +118,7 @@ export default function LogScreen() {
     const totals = recalcTotals(entries);
     await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
     setTileQtys({});
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     Alert.alert('✅ Synced!', `Added ${newEntries.length} items.`);
   };
 
@@ -128,8 +130,14 @@ export default function LogScreen() {
   const handleAiEstimate = async () => {
     if (!aiInput.trim()) return;
     setAiLoading(true);
-    try { setAiResult(await estimateMacros(aiInput)); }
-    catch { Alert.alert('Error', 'Failed to estimate macros.'); }
+    try { 
+      setAiResult(await estimateMacros(aiInput)); 
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    catch { 
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert('Error', 'Failed to estimate macros.'); 
+    }
     setAiLoading(false);
   };
 
@@ -156,8 +164,9 @@ export default function LogScreen() {
   };
 
   // ——— Water ———
-  const addWater = async () => await updateDailyLog(today, { waterMl: todayLog.waterMl + WATER_STEP });
-  const removeWater = async () => await updateDailyLog(today, { waterMl: Math.max(0, todayLog.waterMl - WATER_STEP) });
+  const currentWaterLiters = todayLog.water || ((todayLog.waterMl || 0) / 1000);
+  const addWater = async () => await updateDailyLog(today, { water: currentWaterLiters + 0.25 });
+  const removeWater = async () => await updateDailyLog(today, { water: Math.max(0, currentWaterLiters - 0.25) });
 
   // ——— Rest day ———
   const toggleRestDay = async () => await updateDailyLog(today, { isRestDay: !todayLog.isRestDay });
@@ -196,7 +205,7 @@ export default function LogScreen() {
   const fiberChart = useMemo(() => getChartData('fiber', microRange), [dailyLogs, microRange]);
 
   const budget = profile?.calorieBudget || 2500;
-  const waterGlasses = Math.floor(todayLog.waterMl / WATER_STEP);
+  const waterGlasses = Math.floor(currentWaterLiters / 0.25);
 
   const chartConfig = {
     backgroundColor: 'transparent', backgroundGradientFrom: 'transparent', backgroundGradientTo: 'transparent',
@@ -254,9 +263,9 @@ export default function LogScreen() {
       <GlassCard>
         <View style={styles.waterHeader}>
           <Text style={styles.sectionTitle}>💧 Water</Text>
-          <Text style={styles.waterAmount}>{todayLog.waterMl} / 3000 ml</Text>
+          <Text style={styles.waterAmount}>{currentWaterLiters.toFixed(2)} / 3.0 L</Text>
         </View>
-        <ProgressBar value={todayLog.waterMl / 3000} color="#38BDF8" />
+        <ProgressBar value={currentWaterLiters / 3.0} color="#38BDF8" />
         <View style={styles.waterRow}>
           <View style={styles.waterGlasses}>
             {Array.from({ length: 12 }).map((_, i) => (
@@ -268,7 +277,7 @@ export default function LogScreen() {
               <Text style={styles.waterBtnText}>−</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.waterBtn, styles.waterBtnAdd]} onPress={addWater}>
-              <Text style={[styles.waterBtnText, { color: '#38BDF8' }]}>+250ml</Text>
+              <Text style={[styles.waterBtnText, { color: '#38BDF8' }]}>+0.25L</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -276,37 +285,76 @@ export default function LogScreen() {
     </>
   );
 
+  const handleInstantAdd = async (food: any) => {
+    const now = new Date();
+    const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+    const entry: FoodEntry = {
+      id: Date.now().toString() + food.id,
+      time,
+      description: `${food.emoji || ''} ${food.name} (${food.defaultQty}${food.unit})`,
+      calories: Math.round(food.caloriesPer * food.defaultQty),
+      protein: Math.round(food.proteinPer * food.defaultQty),
+      carbs: Math.round(food.carbsPer * food.defaultQty),
+      fat: Math.round(food.fatPer * food.defaultQty),
+      fiber: food.fiberPer ? Math.round((food.fiberPer * food.defaultQty) * 10) / 10 : undefined,
+      vitaminC: food.vitaminCPer ? Math.round(food.vitaminCPer * food.defaultQty) : undefined,
+      iron: food.ironPer ? Math.round((food.ironPer * food.defaultQty) * 10) / 10 : undefined,
+      calcium: food.calciumPer ? Math.round(food.calciumPer * food.defaultQty) : undefined,
+      sodium: food.sodiumPer ? Math.round(food.sodiumPer * food.defaultQty) : undefined,
+      source: 'manual',
+    };
+    const entries = [...todayLog.foodEntries, entry];
+    const totals = recalcTotals(entries);
+    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
   const renderQuickLog = () => (
-    <>
+    <GlassCard style={{ padding: 0 }}>
       {frequentFoods.length > 0 ? (
-        <>
-          <View style={styles.tileGrid}>
-            {frequentFoods.map(food => (
-              <SmartTile key={food.id} food={food} qty={tileQtys[food.id] || 0} checked={!!tileQtys[food.id]} onQtyChange={qty => handleTileQtyChange(food.id, qty)} />
-            ))}
-          </View>
-          {activeTileCount > 0 && (
-            <View style={styles.syncRow}>
-              <Text style={styles.syncSummary}>{activeTileCount} items · {tileTotals.calories} kcal</Text>
-              <SquircleButton title={`Sync All (${activeTileCount})`} variant="success" onPress={syncTiles} style={{ marginTop: 8 }} />
+        frequentFoods.map((food, idx) => {
+          const cal = Math.round(food.caloriesPer * food.defaultQty);
+          const p = Math.round(food.proteinPer * food.defaultQty);
+          const c = Math.round(food.carbsPer * food.defaultQty);
+          const f = Math.round(food.fatPer * food.defaultQty);
+
+          return (
+            <View key={food.id} style={[styles.quickListItem, idx === frequentFoods.length - 1 && { borderBottomWidth: 0 }]}>
+              <Text style={styles.quickListEmoji}>{food.emoji || '🍽️'}</Text>
+              <View style={styles.quickListCenter}>
+                <Text style={styles.quickListName}>{food.name}</Text>
+                <View style={styles.quickListMacros}>
+                  <Text style={styles.quickListMacroText}>{cal} kcal</Text>
+                  <Text style={styles.quickListMacroDot}> • </Text>
+                  <Text style={styles.quickListMacroText}>{p}P {f}F {c}C</Text>
+                  <Text style={styles.quickListMacroDot}> • </Text>
+                  <Text style={styles.quickListMacroText}>{food.defaultQty} {food.unit}</Text>
+                </View>
+              </View>
+              <TouchableOpacity style={styles.quickListAddBtn} onPress={() => handleInstantAdd(food)}>
+                <Text style={styles.quickListAddIcon}>+</Text>
+              </TouchableOpacity>
             </View>
-          )}
-        </>
+          );
+        })
       ) : (
-        <GlassCard>
+        <View style={{ padding: Spacing.lg }}>
           <Text style={styles.emptyText}>No frequent foods set up. Add them in Settings → Frequent Foods.</Text>
-        </GlassCard>
+        </View>
       )}
-    </>
+    </GlassCard>
   );
 
   const renderAiLogger = () => (
     <GlassCard glow>
-      <Text style={styles.sectionTitle}>🤖 AI Food Logger</Text>
+      <View style={styles.aiHeader}>
+        <Text style={styles.sectionTitle}>🤖 AI Deviation Log</Text>
+        <Text style={styles.scannerIcon}>📸 Scan Label</Text>
+      </View>
       <TextInput
         style={[styles.input, styles.aiInput]}
         value={aiInput} onChangeText={setAiInput}
-        placeholder='"2 eggs, 90g oats with milk, 1 banana"'
+        placeholder="Tell me what you ate..."
         placeholderTextColor={Colors.textMuted} multiline
       />
       <SquircleButton title={aiLoading ? 'Estimating...' : 'Estimate Macros'} onPress={handleAiEstimate} loading={aiLoading} style={{ marginTop: 8 }} />
@@ -436,7 +484,11 @@ export default function LogScreen() {
             <TouchableOpacity
               key={sec.key}
               style={[styles.tabBtn, activeSection === sec.key && styles.tabBtnActive]}
-              onPress={() => setActiveSection(sec.key)}
+              onPress={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                Haptics.selectionAsync();
+                setActiveSection(sec.key);
+              }}
             >
               <Text style={styles.tabIcon}>{sec.icon}</Text>
               <Text style={[styles.tabLabel, activeSection === sec.key && styles.tabLabelActive]}>{sec.label}</Text>
@@ -476,19 +528,20 @@ export default function LogScreen() {
   );
 }
 
-// ——— Vitamin Progress Bar ———
+// ——— Vitamin Progress Bar (Neon Purple Fill) ———
 function VitaminBar({ name, value, unit, target }: { name: string; value: number; unit: string; target: number }) {
   const pct = Math.min(100, Math.round((value / target) * 100));
-  const color = pct >= 80 ? Colors.success : pct >= 50 ? Colors.warning : Colors.danger;
+  // Replace typical green/red with Neon Purple fill effect.
+  const color = Colors.accent;
   return (
     <View style={vitStyles.row}>
-      <Text style={vitStyles.name}>{name}</Text>
-      <View style={vitStyles.barBg}>
-        <View style={[vitStyles.barFill, { width: `${Math.min(100, pct)}%`, backgroundColor: color }]} />
+      <View style={[vitStyles.barBg, { width: `${pct}%`, backgroundColor: 'rgba(168,85,247,0.15)' }]} />
+      <View style={vitStyles.content}>
+        <Text style={vitStyles.name}>{name}</Text>
+        <Text style={[vitStyles.value, { color }]}>
+          {typeof value === 'number' && value % 1 !== 0 ? value.toFixed(1) : value}{unit} <Text style={vitStyles.pctTag}>({pct}%)</Text>
+        </Text>
       </View>
-      <Text style={[vitStyles.value, { color }]}>
-        {typeof value === 'number' && value % 1 !== 0 ? value.toFixed(1) : value}{unit} ({pct}%)
-      </Text>
     </View>
   );
 }
@@ -511,11 +564,12 @@ function recalcTotals(entries: FoodEntry[]) {
 }
 
 const vitStyles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  name: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', width: 90 },
-  barBg: { flex: 1, height: 6, backgroundColor: Colors.surface, borderRadius: 3, marginHorizontal: 8, overflow: 'hidden' },
-  barFill: { height: 6, borderRadius: 3 },
-  value: { fontSize: FontSize.xs, fontWeight: '700', width: 100, textAlign: 'right' },
+  row: { height: 44, justifyContent: 'center', marginBottom: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceLight, overflow: 'hidden' },
+  barBg: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRightWidth: 1, borderRightColor: Colors.accent },
+  content: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.md },
+  name: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },
+  value: { fontSize: FontSize.sm, fontWeight: '800' },
+  pctTag: { color: Colors.textMuted, fontSize: FontSize.xs },
 });
 
 const styles = StyleSheet.create({
@@ -559,9 +613,17 @@ const styles = StyleSheet.create({
   waterBtnText: { color: Colors.text, fontSize: 16, fontWeight: '700' },
 
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: Spacing.md },
-  tileGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  syncRow: { marginTop: Spacing.md },
-  syncSummary: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', textAlign: 'center' },
+  
+  // Quick List (Image 2 Match)
+  quickListItem: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  quickListEmoji: { fontSize: 28, marginRight: Spacing.md },
+  quickListCenter: { flex: 1, justifyContent: 'center' },
+  quickListName: { color: Colors.text, fontSize: FontSize.md, fontWeight: '600', marginBottom: 4 },
+  quickListMacros: { flexDirection: 'row', alignItems: 'center' },
+  quickListMacroText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '500' },
+  quickListMacroDot: { color: Colors.textMuted, fontSize: FontSize.sm },
+  quickListAddBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.surfaceLight, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
+  quickListAddIcon: { color: Colors.text, fontSize: 18, fontWeight: '500', marginTop: -2 },
 
   input: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, color: Colors.text, fontSize: FontSize.md, borderWidth: 1, borderColor: Colors.border, fontWeight: '600' },
   aiInput: { minHeight: 50, textAlignVertical: 'top' },
@@ -584,6 +646,9 @@ const styles = StyleSheet.create({
   totalLabel: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '800' },
   totalValue: { fontSize: FontSize.sm, fontWeight: '700' },
   emptyText: { color: Colors.textMuted, fontSize: FontSize.sm, textAlign: 'center', paddingVertical: Spacing.lg },
+
+  aiHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
+  scannerIcon: { color: Colors.accent, fontSize: FontSize.sm, fontWeight: '800' },
 
   // Charts
   rangeRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },

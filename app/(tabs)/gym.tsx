@@ -8,6 +8,7 @@ import { useStore, WorkoutLog, ExerciseLog, WorkoutSet } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import { getExercisesByCategory, getExercisesByMuscle, Exercise } from '../../src/lib/exercises';
+import { getGymStreak } from '../../src/lib/expenditure';
 import { BarChart } from 'react-native-chart-kit';
 
 const SCREEN_W = Dimensions.get('window').width;
@@ -16,6 +17,7 @@ type PPLType = 'push' | 'pull' | 'legs';
 
 export default function GymScreen() {
   const { workoutLogs, addWorkoutLog, dailyLogs } = useStore();
+  const gymStreak = useMemo(() => getGymStreak(workoutLogs), [workoutLogs]);
   const [pplType, setPplType] = useState<PPLType>('push');
   const [activeExercises, setActiveExercises] = useState<ExerciseLog[]>([]);
   const [showTimer, setShowTimer] = useState(false);
@@ -29,6 +31,7 @@ export default function GymScreen() {
   // Past workouts
   const [showPast, setShowPast] = useState(false);
   const [selectedPastDate, setSelectedPastDate] = useState<string | null>(null);
+  const [showVolInfo, setShowVolInfo] = useState(false);
 
   const exercises = useMemo(() => getExercisesByCategory(pplType), [pplType]);
   const exercisesByMuscle = useMemo(() => getExercisesByMuscle(pplType), [pplType]);
@@ -169,7 +172,12 @@ export default function GymScreen() {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Gym Tracker</Text>
+        <View style={styles.headerRow}>
+          <Text style={styles.title}>Gym Tracker</Text>
+          <View style={styles.streakBadge}>
+            <Text style={styles.flameIconMini}>🎯 {gymStreak} Days</Text>
+          </View>
+        </View>
 
         {/* PPL Tabs */}
         <View style={styles.pplRow}>
@@ -341,7 +349,21 @@ export default function GymScreen() {
         {/* Volume Chart */}
         {volumeData && (
           <GlassCard>
-            <Text style={styles.sectionTitle}>📈 Volume Over Time ({pplType})</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md }}>
+               <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>📈 Volume Over Time ({pplType})</Text>
+               <TouchableOpacity onPress={() => setShowVolInfo(!showVolInfo)} style={styles.infoBtn}>
+                 <Text style={styles.infoBtnText}>i</Text>
+               </TouchableOpacity>
+            </View>
+
+            {showVolInfo && (
+              <View style={styles.infoBubble}>
+                <Text style={styles.infoBubbleText}>
+                   Cumulative volume (Sets × Reps × Weight) across your recent sessions. Consistent upward volume directly correlates to structural muscle adaptation.
+                </Text>
+              </View>
+            )}
+
             <BarChart
               data={{ labels: volumeData.labels, datasets: [{ data: volumeData.volumes }] }}
               width={SCREEN_W - Spacing.lg * 4}
@@ -421,7 +443,10 @@ export default function GymScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
-  title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800', marginBottom: Spacing.lg },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.lg },
+  title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
+  streakBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceLight, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.border },
+  flameIconMini: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.accent },
   pplRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.lg },
   pplTab: {
     flex: 1, paddingVertical: 12, borderRadius: BorderRadius.lg,
@@ -436,6 +461,10 @@ const styles = StyleSheet.create({
   muscleTitle: { color: Colors.success, fontSize: FontSize.md, fontWeight: '800' },
   muscleDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: 2 },
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: Spacing.md },
+  infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+  infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
+  infoBubble: { backgroundColor: 'rgba(168,85,247,0.1)', padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: 'rgba(168,85,247,0.3)' },
+  infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
 
   // Exercise chips
   exerciseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },

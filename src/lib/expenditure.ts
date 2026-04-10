@@ -211,54 +211,57 @@ export function getCreatineStreak(logs: DailyLog[]): number {
 }
 
 /**
- * Calculate gym streak (active weeks).
+ * Calculate gym streak (in days, inclusive of the 3 allowed rest days).
  * A streak is maintained if there are >= 4 workouts in each rolling 7-day window.
  */
 export function getGymStreak(workoutLogs: { date: string }[]): number {
   if (workoutLogs.length === 0) return 0;
   
-  // Create a fast map of workout days
   const workoutDays = new Set(workoutLogs.map(w => w.date));
-  
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  let consecutiveWeeks = 0;
-  
-  // Go back week by week
-  for (let weekOffset = 0; weekOffset < 52; weekOffset++) {
-    let workoutsThisWeek = 0;
-    
-    // Check the 7 days of this specific offset week
-    for (let day = 0; day < 7; day++) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - (weekOffset * 7 + day));
-      const dateStr = d.toISOString().split('T')[0];
-      
-      if (workoutDays.has(dateStr)) {
-        workoutsThisWeek++;
-      }
+  let activeDays = 0;
+  let consecutiveFailedWeeks = 0;
+
+  // Walk backwards day by day
+  for (let dayOffset = 0; dayOffset < 365; dayOffset++) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - dayOffset);
+    const dateStr = d.toISOString().split('T')[0];
+
+    // Check rolling 7-day window from this point backward
+    let windowWorkouts = 0;
+    for (let i = 0; i < 7; i++) {
+       const wd = new Date(d);
+       wd.setDate(wd.getDate() - i);
+       if (workoutDays.has(wd.toISOString().split('T')[0])) windowWorkouts++;
     }
 
-    if (workoutsThisWeek >= 4) {
-      consecutiveWeeks++;
-    } else {
-      // If we are looking at week 0 (this current week), it might not have 4 workouts YET.
-      // E.g., it's Wednesday, they only worked out 2 times. We shouldn't break the historical streak
-      // unless the previous week ALSO failed or if it's strictly impossible to hit 4 days.
-      if (weekOffset === 0) {
-        // Technically strict logic would break here. We'll grant week 0 leniency if they can still hit it,
-        // but for simplicity, we just count completed weeks. If week 0 is incomplete, we check week 1.
-        // Wait, if week 1 has 4, the streak is alive.
-        continue;
-      } else if (weekOffset === 1 && consecutiveWeeks === 0) {
-        // If week 0 failed, and week 1 failed, streak is fully dead.
-        break;
-      } else {
-         break;
-      }
+    // Since we only need 4 days a week, a single day without a workout doesn't break the streak.
+    // However, if the entire 7-day backwards window has < 4 workouts, the streak is DEAD 
+    // starting from this exact day, UNLESS it's the most recent 6 days of the streak (leniency period).
+    if (windowWorkouts < 4 && dayOffset > 6) {
+       break; 
     }
+    
+    // We count this day as part of the streak!
+    // But we only want to count days up until the earliest actual workout.
+    activeDays++;
   }
 
-  return consecutiveWeeks;
+  // Find the earliest actual workout date in this active window so we don't over-count 
+  // imaginary days before they started gymming.
+  let startOffset = 0;
+  for (let dayOffset = activeDays; dayOffset >= 0; dayOffset--) {
+     const d = new Date(today);
+     d.setDate(d.getDate() - dayOffset);
+     if (workoutDays.has(d.toISOString().split('T')[0])) {
+         startOffset = dayOffset;
+         break;
+     }
+  }
+
+  const streakDays = startOffset + 1;
+  return workoutDays.has(today.toISOString().split('T')[0]) || streakDays > 1 ? streakDays : 0;
 }

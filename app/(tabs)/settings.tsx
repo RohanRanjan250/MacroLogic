@@ -10,6 +10,7 @@ import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import { estimateFromPhoto, autofillMicronutrients } from '../../src/lib/gemini';
 import { generateSeedData } from '../../src/lib/seedData';
+import { evaluateEpoch } from '../../src/lib/brain';
 import { router } from 'expo-router';
 
 const EMOJI_OPTIONS = ['🥛', '🍌', '🥣', '🫓', '🥤', '🍳', '🍗', '🥜', '🍚', '🥦', '🧀', '🍞', '🥩', '🐟', '🥑'];
@@ -18,7 +19,7 @@ export default function SettingsScreen() {
   const {
     profile, setProfile, dailyLogs, workoutLogs,
     frequentFoods, addFrequentFood, removeFrequentFood, updateFrequentFoods,
-    addDailyLog, addWorkoutLog,
+    addDailyLog, addWorkoutLog, addEpochSnapshot,
     clearAll,
   } = useStore();
 
@@ -142,11 +143,20 @@ export default function SettingsScreen() {
   const handleSeedData = async () => {
     setSeedLoading(true);
     try {
+      if (!profile) return;
       const seed = generateSeedData(90);
       for (const log of seed.dailyLogs) await addDailyLog(log);
       for (const w of seed.workoutLogs) await addWorkoutLog(w);
       await updateFrequentFoods(seed.frequentFoods);
-      Alert.alert('✅ Done', `Loaded ${seed.dailyLogs.length} days, ${seed.workoutLogs.length} workouts.`);
+      
+      // Pre-evaluate past epochs to populate epochSnapshots for Deep Recovery testing
+      for (let i = 0; i < 4; i++) {
+        const subDLog = seed.dailyLogs.slice(0, seed.dailyLogs.length - 84 + (i + 1) * 21);
+        const evalRes = evaluateEpoch(subDLog, seed.workoutLogs, profile);
+        if (evalRes) await addEpochSnapshot(evalRes.snapshot);
+      }
+
+      Alert.alert('✅ Done', `Loaded ${seed.dailyLogs.length} days, 4 epochs, ${seed.workoutLogs.length} workouts.`);
     } catch { Alert.alert('Error', 'Failed to load seed data.'); }
     setSeedLoading(false);
   };
