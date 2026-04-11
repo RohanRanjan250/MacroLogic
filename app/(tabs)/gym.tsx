@@ -16,7 +16,7 @@ const SCREEN_W = Dimensions.get('window').width;
 type PPLType = 'push' | 'pull' | 'legs';
 
 export default function GymScreen() {
-  const { workoutLogs, addWorkoutLog, dailyLogs } = useStore();
+  const { workoutLogs, addWorkoutLog, dailyLogs, updateDailyLog } = useStore();
   const gymStreak = useMemo(() => getGymStreak(workoutLogs), [workoutLogs]);
   const [pplType, setPplType] = useState<PPLType>('push');
   const [activeExercises, setActiveExercises] = useState<ExerciseLog[]>([]);
@@ -235,13 +235,15 @@ export default function GymScreen() {
 
   const saveWorkout = async () => {
     if (activeExercises.length === 0) { Alert.alert('Empty', 'Add some exercises first!'); return; }
+    const today = new Date().toISOString().split('T')[0];
     const workout: WorkoutLog = {
       id: Date.now().toString(),
-      date: new Date().toISOString().split('T')[0],
+      date: today,
       type: pplType,
       exercises: activeExercises,
     };
     await addWorkoutLog(workout);
+    await updateDailyLog(today, { isRestDay: false });
     setActiveExercises([]);
     Alert.alert('💪 Workout Saved', 'Great session! Keep pushing.');
   };
@@ -543,17 +545,14 @@ export default function GymScreen() {
       {/* Streak Calendar Modal (Matched to Reference Image) */}
       <Modal visible={showCalendar} transparent animationType="slide">
         <View style={styles.calendarOverlay}>
-          
-          {/* Header Row */}
           <View style={styles.calTopHeader}>
             <TouchableOpacity onPress={() => setShowCalendar(false)} style={styles.calBackBtn}>
                <Text style={styles.calBackIcon}>←</Text>
             </TouchableOpacity>
             <Text style={styles.calTopTitle}>My Streak</Text>
-            <View style={{ width: 30 }} /> {/* spacer */}
+            <View style={{ width: 30 }} />
           </View>
 
-          {/* Mascot Header */}
           <View style={styles.calMascotContainer}>
             <View>
               <Text style={styles.calBigStreak}>{gymStreak} <Text style={{ fontSize: 32 }}>🔥</Text></Text>
@@ -562,10 +561,7 @@ export default function GymScreen() {
             <Text style={{ fontSize: 90 }}>👻</Text>
           </View>
 
-          {/* Calendar Card */}
           <GlassCard style={styles.calWrapperCard}>
-            
-            {/* Month Header */}
             <View style={styles.calMonthHeader}>
                <Text style={styles.calMonthLabel}>
                  {displayMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}
@@ -580,23 +576,18 @@ export default function GymScreen() {
                </View>
             </View>
 
-            {/* Days of week header */}
             <View style={styles.calDaysRow}>
               {['M','T','W','T','F','S','S'].map((d, i) => (
                 <Text key={i} style={styles.calDayHeadText}>{d}</Text>
               ))}
             </View>
 
-            {/* Grid */}
             <View style={{ gap: 8 }}>
               {(() => {
                 const dates = [];
                 const d = new Date(displayMonth);
                 
-                // Get offset for first day of month (Mon=0, Sun=6)
                 const firstDayOffset = (d.getDay() + 6) % 7;
-                
-                // Pad empty start
                 for (let i = 0; i < firstDayOffset; i++) dates.push(null);
                 
                 const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -605,14 +596,12 @@ export default function GymScreen() {
                    dates.push(nd);
                 }
                 
-                // Pad empty end to make multiple of 7
                 const rem = dates.length % 7;
                 if (rem !== 0) {
                    for (let i=0; i < (7 - rem); i++) dates.push(null);
                 }
 
                 const workoutSet = new Set(workoutLogs.map(w => w.date));
-                const todayStr = new Date().toISOString().split('T')[0];
 
                 const rows = [];
                 for (let i = 0; i < dates.length; i += 7) {
@@ -660,7 +649,6 @@ export default function GymScreen() {
               })()}
             </View>
 
-            {/* Bottom Button */}
             <TouchableOpacity style={styles.calBottomBtn} onPress={() => setShowCalendar(false)}>
                <Text style={styles.calBottomBtnText}>CLOSE</Text>
             </TouchableOpacity>
