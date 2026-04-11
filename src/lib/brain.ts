@@ -1,5 +1,32 @@
 import { DailyLog, WorkoutLog, Profile, BrainInsight } from '../store';
-import { gaussianSmooth } from './expenditure';
+import { gaussianSmooth, getCreatineStreak } from './expenditure';
+
+function getCreatineSaturationOffset(
+  fullLogs: DailyLog[],
+  startDate: string,
+  endDate: string,
+  baselineWeight: number
+): number {
+  const logsUpToStart = fullLogs.filter(l => l.date <= startDate);
+  const logsUpToEnd = fullLogs.filter(l => l.date <= endDate);
+
+  const startStreak = getCreatineStreak(logsUpToStart);
+  const endStreak = getCreatineStreak(logsUpToEnd);
+
+  const wasSaturatedAtStart = startStreak >= 5;
+  const isSaturatedAtEnd = endStreak >= 5;
+
+  const SATURATION_FACTOR = 0.015; // 1.5% body weight jump during saturation phase
+  const estimatedWaterWeight = baselineWeight * SATURATION_FACTOR;
+
+  if (!wasSaturatedAtStart && isSaturatedAtEnd) {
+     return estimatedWaterWeight;
+  }
+  if (wasSaturatedAtStart && !isSaturatedAtEnd) {
+     return -estimatedWaterWeight;
+  }
+  return 0;
+}
 
 // ——————————————————————————————————————————————
 // 1. OUTLIER DETECTION
@@ -114,7 +141,11 @@ export function runTruthCheck(
 
   // Actual weight change (smoothed)
   const smoothed = gaussianSmooth(clean.map(l => ({ date: l.date, weight: l.weight! })));
-  const actualDelta = smoothed[smoothed.length - 1].weight - smoothed[0].weight;
+  const startW = smoothed[0].weight;
+  const rawDelta = smoothed[smoothed.length - 1].weight - startW;
+  const creatineOffset = getCreatineSaturationOffset(sorted, clean[0].date, clean[clean.length - 1].date, startW);
+  const actualDelta = rawDelta - creatineOffset;
+  
   const days = clean.length;
 
   // Current estimate
@@ -417,6 +448,13 @@ export interface EpochEvaluationResult {
   hardBaselineLock?: number; // New locked baseline if stabilized
 }
 
+export function getMassMaintenanceBump(startW: number, endW: number, bodyFat?: number): number {
+  if (bodyFat && bodyFat > 0) {
+    return Math.round(21.6 * (endW - startW) * (1 - bodyFat / 100)); // Katch-McArdle differential
+  }
+  return Math.round((endW - startW) * 10); // Mifflin differential
+}
+
 export function evaluateEpoch(
   dailyLogs: DailyLog[],
   workoutLogs: WorkoutLog[],
@@ -440,7 +478,10 @@ export function evaluateEpoch(
   if (withWeight.length < 5) return null;
   
   const smoothed = gaussianSmooth(withWeight.map(l => ({ date: l.date, weight: l.weight! })));
-  const weightDelta = smoothed[smoothed.length - 1].weight - smoothed[0].weight;
+  const startW = smoothed[0].weight;
+  const rawDelta = smoothed[smoothed.length - 1].weight - startW;
+  const creatineOffset = getCreatineSaturationOffset(dailyLogs, withWeight[0].date, withWeight[withWeight.length - 1].date, startW);
+  const weightDelta = rawDelta - creatineOffset;
 
   // True Expenditure = (Total Incoming Cals - (Delta * 7700)) / days
   const days = recent21.length;
@@ -487,20 +528,89 @@ export function evaluateEpoch(
     pwr,
   };
 
-  // Stabilization check
+  const withComp = recent21.filter(l => l.bodyFat && l.muscleMass).sort((a,b) => a.date.localeCompare(b.date));
+  if (withComp.length >= 2) {
+    const startComp = withComp[0];
+    const endComp = withComp[withComp.length - 1];
+    
+    snapshot.startMuscle = startComp.muscleMass;
+    snapshot.endMuscle = endComp.muscleMass;
+    
+    // Fat Mass roughly = Weight * (BodyFat/100)
+    snapshot.startFat = startComp.weight ? startComp.weight * (startComp.bodyFat! / 100) : 0;
+    snapshot.endFat = endComp.weight ? endComp.weight * (endComp.bodyFat! / 100) : 0;
+    
+    const muscleGain = snapshot.endMuscle! - snapshot.startMuscle!;
+    const fatGain = snapshot.endFat! - snapshot.startFat!;
+    
+    if (muscleGain > 0 && fatGain <= 0) {
+      snapshot.qualityScore = 9.9; // Infinite/Holy Grail
+    } else if (fatGain > 0) {
+      snapshot.qualityScore = Math.round((muscleGain / fatGain) * 100) / 100;
+    }
+  }
+
+  // Stabilization check + Mass Maintenance Bump
   let hardBaselineLock: number | undefined;
   const currentExp = profile.learnedExpenditure || profile.tdee;
-  if (Math.abs(currentExp - trueExpenditure) <= 100) {
-    hardBaselineLock = trueExpenditure;
-  } else {
-    hardBaselineLock = Math.round((currentExp + trueExpenditure) / 2);
+  
+  let targetExp = trueExpenditure;
+  if (Math.abs(currentExp - trueExpenditure) > 100) {
+    targetExp = Math.round((currentExp + trueExpenditure) / 2);
   }
+  
+  const endW = smoothed[smoothed.length - 1].weight;
+  const massMaintenanceBump = getMassMaintenanceBump(startW, endW, withComp.length ? withComp[withComp.length - 1].bodyFat : undefined);
+  
+  hardBaselineLock = Math.round(targetExp + massMaintenanceBump);
 
   return { snapshot, hardBaselineLock };
 }
 
 export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | null {
-  const { weightDelta, volumeDelta, avgRPE } = snapshot;
+  const { weightDelta, volumeDelta, avgRPE, qualityScore, startMuscle, endMuscle } = snapshot;
+  
+  // Emergency Muscle Sparing Protocol
+  if (weightDelta < 0 && startMuscle && endMuscle && (endMuscle < startMuscle)) {
+    return {
+      id: `strategy-ms-${snapshot.id}`,
+      date: snapshot.endDate,
+      type: 'suggestion',
+      title: '⚠️ EMERGENCY MUSCLE SPARING',
+      body: 'You are losing weight, but your Skeletal Muscle Mass is degrading. Stop the cut immediately. Move to Maintenance calories and bump active Protein Intake tracking target to 2.6g/kg.',
+    };
+  }
+
+  // Quality Score Insights
+  if (qualityScore !== undefined) {
+    if (qualityScore > 1.0) {
+      return {
+        id: `strategy-qscore-${snapshot.id}`,
+        date: snapshot.endDate,
+        type: 'suggestion',
+        title: '🏆 Holy Grail Bulk Detected',
+        body: `Your Quality Score is ${qualityScore}. You are synthesizing muscle mass significantly faster than adipose fat tissue. MAINTAIN EVERYTHING exactly as it is right now.`,
+      };
+    }
+    if (qualityScore >= 0.5 && qualityScore <= 1.0) {
+      return {
+        id: `strategy-qscore-${snapshot.id}`,
+        date: snapshot.endDate,
+        type: 'suggestion',
+        title: '📊 Standard Productive Bulk',
+        body: `Quality Score: ${qualityScore}. You are accumulating standard balanced tissue gains. Stay the course and keep increasing gym volume to push ratio higher.`,
+      };
+    }
+    if (qualityScore < 0.3 && weightDelta > 0) {
+      return {
+        id: `strategy-qscore-${snapshot.id}`,
+        date: snapshot.endDate,
+        type: 'suggestion',
+        title: '🍔 Dirty Bulk Warning',
+        body: `Quality Score: ${qualityScore}. Fat gain is severely outpacing muscle growth. AUTOMATIC ACTION: We are restricting your next epoch by 200 kcal strictly through dietary fats to tighten your composition.`,
+      };
+    }
+  }
   
   if (avgRPE >= 9.5) {
     return {

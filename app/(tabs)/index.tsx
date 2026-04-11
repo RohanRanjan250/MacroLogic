@@ -1,10 +1,11 @@
 import React, { useMemo, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Dimensions, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Dimensions, TouchableOpacity, TextInput } from 'react-native';
 import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
 import { useStore } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
+import SquircleButton from '../../src/components/SquircleButton';
 import { calcExpenditure, getWeightTrend, getProteinStreak, getCalorieStreak, getWaterStreak, getCreatineStreak, checkAutoAdjust } from '../../src/lib/expenditure';
 import { generateInsights, runTruthCheck, evaluateEpoch } from '../../src/lib/brain';
 import { LineChart } from 'react-native-chart-kit';
@@ -12,7 +13,7 @@ import { LineChart } from 'react-native-chart-kit';
 const SCREEN_W = Dimensions.get('window').width;
 
 export default function DashboardScreen() {
-  const { profile, dailyLogs, workoutLogs, insights, epochSnapshots, addInsight, dismissInsight, setProfile, addEpochSnapshot } = useStore();
+  const { profile, dailyLogs, workoutLogs, insights, epochSnapshots, addInsight, dismissInsight, setProfile, addEpochSnapshot, updateDailyLog } = useStore();
 
   const expenditure = useMemo(() => calcExpenditure(dailyLogs), [dailyLogs]);
   const trend = useMemo(() => getWeightTrend(dailyLogs), [dailyLogs]);
@@ -82,6 +83,50 @@ export default function DashboardScreen() {
     suggestion: { bg: Colors.accentDim, border: Colors.accent, icon: '💡' },
   };
 
+  // Body Composition Audit Logic
+  const oldestLog = dailyLogs.length > 0 ? dailyLogs[0].date : today;
+  const daysSinceStart = Math.floor((new Date(today).getTime() - new Date(oldestLog).getTime()) / (1000 * 60 * 60 * 24));
+  
+  const logsWithComp = dailyLogs.filter(l => l.bodyFat && l.muscleMass);
+  const lastCompLog = logsWithComp.length > 0 ? logsWithComp[logsWithComp.length - 1].date : oldestLog;
+  const daysSinceLastComp = Math.floor((new Date(today).getTime() - new Date(lastCompLog).getTime()) / (1000 * 60 * 60 * 24));
+
+  const needsPassiveComp = daysSinceStart >= 7 && daysSinceLastComp >= 7;
+  const needsMandatoryComp = daysSinceStart >= 21 && daysSinceLastComp >= 21;
+
+  const [inputFat, setInputFat] = React.useState('');
+  const [inputMuscle, setInputMuscle] = React.useState('');
+
+  const submitBodyComp = async () => {
+    const bf = parseFloat(inputFat);
+    const smm = parseFloat(inputMuscle);
+    if (isNaN(bf) || isNaN(smm)) return;
+    
+    if (profile) {
+      const currentWeight = dailyLogs.find(l => l.date === today)?.weight || profile.weight;
+      const lbm = currentWeight * (1 - bf / 100);
+      const newBmr = Math.round(370 + (21.6 * lbm));
+      
+      let mult = 1.2;
+      if (profile.intensity === 'light') mult = 1.375;
+      if (profile.intensity === 'moderate') mult = 1.55;
+      if (profile.intensity === 'very_active') mult = 1.725;
+      if (profile.intensity === 'extra_active') mult = 1.9;
+      
+      const newTdee = Math.round(newBmr * mult);
+      await setProfile({
+        ...profile,
+        bmr: newBmr,
+        tdee: newTdee,
+        katchMcardleActive: true
+      });
+    }
+
+    await updateDailyLog(today, { bodyFat: bf, muscleMass: smm });
+    setInputFat('');
+    setInputMuscle('');
+  };
+
   // 7-Day Activity Calendar
   const last7Days = Array.from({ length: 7 }).map((_, i) => {
     const d = new Date();
@@ -144,6 +189,34 @@ export default function DashboardScreen() {
           );
         })}
       </View>
+
+      {needsPassiveComp && (
+        <GlassCard style={{ marginBottom: Spacing.lg, borderColor: needsMandatoryComp ? Colors.danger : Colors.accentSecondary, borderWidth: 1 }}>
+          <Text style={{ color: Colors.text, fontSize: 16, fontWeight: '800', marginBottom: 4 }}>⚖️ Body Comp Audit</Text>
+          <Text style={{ color: Colors.textSecondary, fontSize: 13, marginBottom: Spacing.md }}>
+            {needsMandatoryComp ? "MANDATORY LOG REQUIRED. Please enter your Body Fat % and Skeletal Muscle Mass before accessing insights." : "It's been 7 days! Log your body composition."}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.md }}>
+             <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Body Fat %"
+                placeholderTextColor={Colors.textMuted}
+                keyboardType="numeric"
+                value={inputFat}
+                onChangeText={setInputFat}
+             />
+             <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Muscle Mass (kg)"
+                placeholderTextColor={Colors.textMuted}
+                keyboardType="numeric"
+                value={inputMuscle}
+                onChangeText={setInputMuscle}
+             />
+          </View>
+          <SquircleButton title="Save Composition" onPress={submitBodyComp} variant={needsMandatoryComp ? 'danger' : 'primary'} />
+        </GlassCard>
+      )}
 
       {/* ——— CENTRAL RINGS (Horizontal Layout) ——— */}
       <GlassCard style={styles.heroCard}>
@@ -270,39 +343,46 @@ export default function DashboardScreen() {
       {/* ——— INSIGHTS & DATA (Trend calculations) ——— */}
       <View style={{ marginTop: Spacing.lg }}>
         <Text style={[styles.insightHeader, { marginTop: 0, marginBottom: Spacing.sm }]}>Insights & Data</Text>
-        <GlassCard>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.md }}>
-            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Expenditure Changes</Text>
-            <TouchableOpacity onPress={() => setShowExpInfo(!showExpInfo)} style={styles.infoBtn}>
-              <Text style={styles.infoBtnText}>i</Text>
-            </TouchableOpacity>
-          </View>
-          
-          {showExpInfo && (
-            <View style={styles.infoBubble}>
-              <Text style={styles.infoBubbleText}>
-                Shows raw metabolic deviation (how your body is adapting) by tracking your true expenditure shifts over a 3-day and 7-day trailing window.
-              </Text>
+        {needsMandatoryComp ? (
+          <GlassCard style={{ borderColor: Colors.danger, borderWidth: 1 }}>
+            <Text style={{ color: Colors.danger, fontSize: 16, fontWeight: '800', marginBottom: 8 }}>🔒 Insights Locked</Text>
+            <Text style={{ color: Colors.textSecondary, fontSize: 13 }}>It has been {daysSinceLastComp} days since your last Body Composition log. The Metabolic Brain requires an audit to calculate your next strategy. Enter your details above to unlock.</Text>
+          </GlassCard>
+        ) : (
+          <GlassCard>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.md }}>
+              <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Expenditure Changes</Text>
+              <TouchableOpacity onPress={() => setShowExpInfo(!showExpInfo)} style={styles.infoBtn}>
+                <Text style={styles.infoBtnText}>i</Text>
+              </TouchableOpacity>
             </View>
-          )}
+            
+            {showExpInfo && (
+              <View style={styles.infoBubble}>
+                <Text style={styles.infoBubbleText}>
+                  Shows raw metabolic deviation (how your body is adapting) by tracking your true expenditure shifts over a 3-day and 7-day trailing window.
+                </Text>
+              </View>
+            )}
 
-          <View style={styles.trendChangeRow}>
-             <Text style={styles.trendChangeLabel}>3-day</Text>
-             {chartData.raw.length >= 3 ? (
-                <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)} kcal</Text>
-             ) : (
-                <Text style={styles.trendChangeValue}>—</Text>
-             )}
-          </View>
-          <View style={[styles.trendChangeRow, { marginTop: Spacing.sm }]}>
-             <Text style={styles.trendChangeLabel}>7-day</Text>
-             {chartData.raw.length >= 7 ? (
-                <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)} kcal</Text>
-             ) : (
-                <Text style={styles.trendChangeValue}>—</Text>
-             )}
-          </View>
-        </GlassCard>
+            <View style={styles.trendChangeRow}>
+               <Text style={styles.trendChangeLabel}>3-day</Text>
+               {chartData.raw.length >= 3 ? (
+                  <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)} kcal</Text>
+               ) : (
+                  <Text style={styles.trendChangeValue}>—</Text>
+               )}
+            </View>
+            <View style={[styles.trendChangeRow, { marginTop: Spacing.sm }]}>
+               <Text style={styles.trendChangeLabel}>7-day</Text>
+               {chartData.raw.length >= 7 ? (
+                  <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)} kcal</Text>
+               ) : (
+                  <Text style={styles.trendChangeValue}>—</Text>
+               )}
+            </View>
+          </GlassCard>
+        )}
       </View>
 
       {/* Weight Trend Chart */}
@@ -448,4 +528,6 @@ const styles = StyleSheet.create({
   adjustTitle: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '700', marginBottom: 6 },
   adjustText: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 20 },
   adjustNew: { color: Colors.success, fontSize: FontSize.lg, fontWeight: '800', marginTop: 8 },
+
+  input: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, color: Colors.text, fontSize: FontSize.md, borderWidth: 1, borderColor: Colors.border, fontWeight: '600' },
 });
