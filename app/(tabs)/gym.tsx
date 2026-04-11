@@ -33,6 +33,106 @@ export default function GymScreen() {
   const [selectedPastDate, setSelectedPastDate] = useState<string | null>(null);
   const [showVolInfo, setShowVolInfo] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
+  
+  // Calendar State
+  const [displayMonth, setDisplayMonth] = useState(() => {
+    const d = new Date();
+    d.setDate(1);
+    d.setHours(0,0,0,0);
+    return d;
+  });
+
+  const nextMonth = () => {
+    const d = new Date(displayMonth);
+    d.setMonth(d.getMonth() + 1);
+    setDisplayMonth(d);
+  };
+  const prevMonth = () => {
+    const d = new Date(displayMonth);
+    d.setMonth(d.getMonth() - 1);
+    setDisplayMonth(d);
+  };
+
+  // Historical Streak Mapping
+  const streakChains = useMemo(() => {
+    const workoutDays = new Set(workoutLogs.map(w => w.date));
+    if (workoutDays.size === 0) return [];
+  
+    const weeksMap = new Map<string, number>(); 
+    let minDateStr = "9999-99-99";
+    let maxDateStr = "0000-00-00";
+    for (const date of workoutDays) {
+       if (date < minDateStr) minDateStr = date;
+       if (date > maxDateStr) maxDateStr = date;
+    }
+  
+    const today = new Date();
+    today.setHours(0,0,0,0);
+    const todayStr = today.toISOString().split('T')[0];
+    if (todayStr > maxDateStr) maxDateStr = todayStr;
+  
+    if (minDateStr === "9999-99-99") return [];
+  
+    const startMon = new Date(minDateStr);
+    startMon.setDate(startMon.getDate() - ((startMon.getDay() + 6) % 7));
+  
+    const endMon = new Date(maxDateStr);
+    endMon.setDate(endMon.getDate() - ((endMon.getDay() + 6) % 7));
+  
+    for (let ptr = new Date(startMon); ptr <= endMon; ptr.setDate(ptr.getDate() + 7)) {
+       const ptrMonStr = ptr.toISOString().split('T')[0];
+       let wCount = 0;
+       for (let d = 0; d < 7; d++) {
+          const check = new Date(ptr); check.setDate(check.getDate() + d);
+          if (workoutDays.has(check.toISOString().split('T')[0])) wCount++;
+       }
+       weeksMap.set(ptrMonStr, wCount);
+    }
+  
+    const currMon = new Date(today);
+    currMon.setDate(currMon.getDate() - ((today.getDay() + 6) % 7));
+    const currMonStr = currMon.toISOString().split('T')[0];
+  
+    const chains: { start: string, end: string }[] = [];
+    let currentChain: { start: string, end: string } | null = null;
+    
+    for (let ptr = new Date(startMon); ptr <= endMon; ptr.setDate(ptr.getDate() + 7)) {
+       const monStr = ptr.toISOString().split('T')[0];
+       const wCount = weeksMap.get(monStr) || 0;
+       const isActive = wCount >= 4 || monStr === currMonStr;
+  
+       if (isActive) {
+          let chainEnd = new Date(ptr);
+          chainEnd.setDate(chainEnd.getDate() + 6);
+          if (chainEnd > today) chainEnd = new Date(today);
+  
+          if (!currentChain) {
+             let firstWorkoutDate = new Date(ptr);
+             for (let d = 0; d < 7; d++) {
+               const check = new Date(ptr); check.setDate(check.getDate() + d);
+               if (workoutDays.has(check.toISOString().split('T')[0])) {
+                 firstWorkoutDate = check;
+                 break;
+               }
+             }
+             currentChain = { start: firstWorkoutDate.toISOString().split('T')[0], end: chainEnd.toISOString().split('T')[0] };
+          } else {
+             currentChain.end = chainEnd.toISOString().split('T')[0];
+          }
+       } else {
+          if (currentChain) { chains.push(currentChain); currentChain = null; }
+       }
+    }
+    if (currentChain) chains.push(currentChain);
+    return chains;
+  }, [workoutLogs]);
+
+  const isDayInStreak = useCallback((dateStr: string) => {
+     for (const chain of streakChains) {
+        if (dateStr >= chain.start && dateStr <= chain.end) return true;
+     }
+     return false;
+  }, [streakChains]);
 
   const exercises = useMemo(() => getExercisesByCategory(pplType), [pplType]);
   const exercisesByMuscle = useMemo(() => getExercisesByMuscle(pplType), [pplType]);
@@ -440,72 +540,132 @@ export default function GymScreen() {
         </View>
       </Modal>
 
-      {/* Streak Calendar Modal */}
-      <Modal visible={showCalendar} transparent animationType="fade">
-        <View style={styles.pickerOverlay}>
-          <View style={[styles.pickerCard, { padding: Spacing.lg }]}>
-            <View style={[styles.pickerHeader, { borderBottomWidth: 0 }]}>
-              <Text style={styles.pickerTitle}>🎯 {gymStreak} Day Streak</Text>
-              <TouchableOpacity onPress={() => setShowCalendar(false)}>
-                <Text style={styles.pickerClose}>✕</Text>
-              </TouchableOpacity>
+      {/* Streak Calendar Modal (Matched to Reference Image) */}
+      <Modal visible={showCalendar} transparent animationType="slide">
+        <View style={styles.calendarOverlay}>
+          
+          {/* Header Row */}
+          <View style={styles.calTopHeader}>
+            <TouchableOpacity onPress={() => setShowCalendar(false)} style={styles.calBackBtn}>
+               <Text style={styles.calBackIcon}>←</Text>
+            </TouchableOpacity>
+            <Text style={styles.calTopTitle}>My Streak</Text>
+            <View style={{ width: 30 }} /> {/* spacer */}
+          </View>
+
+          {/* Mascot Header */}
+          <View style={styles.calMascotContainer}>
+            <View>
+              <Text style={styles.calBigStreak}>{gymStreak} <Text style={{ fontSize: 32 }}>🔥</Text></Text>
+              <Text style={styles.calBigSub}>days streak</Text>
             </View>
-            <Text style={{ color: Colors.textSecondary, marginBottom: Spacing.lg, fontSize: FontSize.sm, textAlign: 'center' }}>
-              Your unbroken 4-day-a-week streak visualized across the last 6 weeks.
-            </Text>
+            <Text style={{ fontSize: 90 }}>👻</Text>
+          </View>
+
+          {/* Calendar Card */}
+          <GlassCard style={styles.calWrapperCard}>
+            
+            {/* Month Header */}
+            <View style={styles.calMonthHeader}>
+               <Text style={styles.calMonthLabel}>
+                 {displayMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}
+               </Text>
+               <View style={styles.calMonthArrows}>
+                 <TouchableOpacity onPress={prevMonth} style={styles.calArrowPad}>
+                    <Text style={styles.calArrowText}>{'<'}</Text>
+                 </TouchableOpacity>
+                 <TouchableOpacity onPress={nextMonth} style={styles.calArrowPad}>
+                    <Text style={styles.calArrowText}>{'>'}</Text>
+                 </TouchableOpacity>
+               </View>
+            </View>
 
             {/* Days of week header */}
-            <View style={{ flexDirection: 'row', marginBottom: 8, gap: 4 }}>
+            <View style={styles.calDaysRow}>
               {['M','T','W','T','F','S','S'].map((d, i) => (
-                <Text key={i} style={{ flex: 1, textAlign: 'center', color: Colors.textMuted, fontSize: 10, fontWeight: '800' }}>{d}</Text>
+                <Text key={i} style={styles.calDayHeadText}>{d}</Text>
               ))}
             </View>
 
-            <View style={{ gap: 4 }}>
+            {/* Grid */}
+            <View style={{ gap: 8 }}>
               {(() => {
-                const workoutSet = new Set(workoutLogs.map(w => w.date));
-                const t = new Date();
-                t.setHours(0,0,0,0);
-                const dayOfWeek = (t.getDay() + 6) % 7; 
-                const currentWeekMonday = new Date(t);
-                currentWeekMonday.setDate(t.getDate() - dayOfWeek);
-
-                const weeks = [];
-                for(let w = 5; w >= 0; w--) {
-                  const weekMon = new Date(currentWeekMonday);
-                  weekMon.setDate(currentWeekMonday.getDate() - (w * 7));
-                  const days = [];
-                  for(let d = 0; d < 7; d++) {
-                    const ptr = new Date(weekMon);
-                    ptr.setDate(weekMon.getDate() + d);
-                    const diffDays = Math.ceil((t.getTime() - ptr.getTime()) / 86400000);
-                    const isInStreak = diffDays < gymStreak && ptr <= t && diffDays >= 0;
-                    days.push({
-                      dateStr: ptr.toISOString().split('T')[0],
-                      dayNum: ptr.getDate(),
-                      isWorkout: workoutSet.has(ptr.toISOString().split('T')[0]),
-                      isInStreak,
-                      isFuture: ptr > t
-                    });
-                  }
-                  weeks.push(days);
+                const dates = [];
+                const d = new Date(displayMonth);
+                
+                // Get offset for first day of month (Mon=0, Sun=6)
+                const firstDayOffset = (d.getDay() + 6) % 7;
+                
+                // Pad empty start
+                for (let i = 0; i < firstDayOffset; i++) dates.push(null);
+                
+                const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+                for (let i = 1; i <= daysInMonth; i++) {
+                   const nd = new Date(d.getFullYear(), d.getMonth(), i);
+                   dates.push(nd);
+                }
+                
+                // Pad empty end to make multiple of 7
+                const rem = dates.length % 7;
+                if (rem !== 0) {
+                   for (let i=0; i < (7 - rem); i++) dates.push(null);
                 }
 
-                return weeks.map((week, wIdx) => (
-                  <View key={wIdx} style={{ flexDirection: 'row', gap: 4 }}>
-                    {week.map(item => (
-                      <View key={item.dateStr} style={[styles.calBox, item.isInStreak && styles.calBoxStreak]}>
-                        <Text style={[styles.calBoxText, item.isInStreak && styles.calBoxTextStreak, item.isFuture && { opacity: 0.2 }]}>
-                          {item.dayNum}
-                        </Text>
-                        {item.isWorkout && <View style={styles.calBoxDot} />}
-                      </View>
-                    ))}
+                const workoutSet = new Set(workoutLogs.map(w => w.date));
+                const todayStr = new Date().toISOString().split('T')[0];
+
+                const rows = [];
+                for (let i = 0; i < dates.length; i += 7) {
+                   const weekChunk = dates.slice(i, i + 7);
+                   rows.push(weekChunk);
+                }
+
+                return rows.map((week, wIdx) => (
+                  <View key={wIdx} style={styles.calGridRow}>
+                    {week.map((item, dIdx) => {
+                      if (!item) return <View key={`empty-${dIdx}`} style={styles.calDaySlot} />;
+                      
+                      const dStr = item.toISOString().split('T')[0];
+                      const isWorkout = workoutSet.has(dStr);
+                      const inStreak = isDayInStreak(dStr);
+                      
+                      const isFirstInStreak = inStreak && (dIdx === 0 || !week[dIdx - 1] || !isDayInStreak(week[dIdx - 1]!.toISOString().split('T')[0]));
+                      const isLastInStreak = inStreak && (dIdx === 6 || !week[dIdx + 1] || !isDayInStreak(week[dIdx + 1]!.toISOString().split('T')[0]));
+
+                      return (
+                        <View key={dStr} style={[
+                           styles.calDaySlot, 
+                           inStreak && styles.calSlotConnected,
+                           isFirstInStreak && styles.calSlotRoundLeft,
+                           isLastInStreak && styles.calSlotRoundRight
+                        ]}>
+                           {inStreak ? (
+                              <View style={[styles.calContentInStreak, isWorkout && styles.calContentWorkout]}>
+                                 {isWorkout ? (
+                                    <Text style={styles.calIconFire}>🔥</Text>
+                                 ) : (
+                                    <View style={styles.calIconDot} />
+                                 )}
+                              </View>
+                           ) : (
+                              <View style={styles.calContentNotInStreak}>
+                                 <Text style={styles.calDayNum}>{item.getDate()}</Text>
+                              </View>
+                           )}
+                        </View>
+                      );
+                    })}
                   </View>
                 ));
               })()}
             </View>
-          </View>
+
+            {/* Bottom Button */}
+            <TouchableOpacity style={styles.calBottomBtn} onPress={() => setShowCalendar(false)}>
+               <Text style={styles.calBottomBtnText}>CLOSE</Text>
+            </TouchableOpacity>
+
+          </GlassCard>
         </View>
       </Modal>
     </View>
@@ -629,11 +789,39 @@ const styles = StyleSheet.create({
   timerLabel: { color: Colors.textSecondary, fontSize: FontSize.md, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 2, marginBottom: Spacing.sm },
   timerValue: { color: Colors.accent, fontSize: 72, fontWeight: '900', marginBottom: Spacing.lg },
 
-  // Calendar
-  calBox: { flex: 1, aspectRatio: 1, backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
-  calBoxStreak: { backgroundColor: 'rgba(168,85,247,0.15)', borderColor: Colors.accent },
-  calBoxActive: { backgroundColor: Colors.accentDim },
-  calBoxText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
-  calBoxTextStreak: { color: Colors.accentLight },
-  calBoxDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.success, position: 'absolute', bottom: 4 },
+  // Calendar Matching Reference
+  calendarOverlay: { flex: 1, backgroundColor: '#0B0D17', paddingTop: 60, paddingHorizontal: Spacing.lg }, // Very dark blue/black background matching the image
+  calTopHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
+  calBackBtn: { padding: 4 },
+  calBackIcon: { color: Colors.text, fontSize: 24, fontWeight: '700' },
+  calTopTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700' },
+  calMascotContainer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.md, marginBottom: Spacing.xl },
+  calBigStreak: { color: Colors.text, fontSize: 56, fontWeight: '900', lineHeight: 64 },
+  calBigSub: { color: Colors.text, fontSize: FontSize.lg, fontWeight: '800' },
+  
+  calWrapperCard: { padding: Spacing.xl, borderRadius: 24, backgroundColor: '#131522' }, // Card bg isolated
+  calMonthHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
+  calMonthLabel: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800' },
+  calMonthArrows: { flexDirection: 'row', gap: Spacing.lg },
+  calArrowPad: { padding: 4 },
+  calArrowText: { color: Colors.text, fontSize: 20, fontWeight: '700' },
+  calDaysRow: { flexDirection: 'row', marginBottom: Spacing.md },
+  calDayHeadText: { flex: 1, textAlign: 'center', color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '800' },
+
+  calGridRow: { flexDirection: 'row', height: 40, alignItems: 'center' },
+  calDaySlot: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
+  calSlotConnected: { backgroundColor: 'rgba(255,255,255,0.05)' },
+  calSlotRoundLeft: { borderTopLeftRadius: 20, borderBottomLeftRadius: 20 },
+  calSlotRoundRight: { borderTopRightRadius: 20, borderBottomRightRadius: 20 },
+
+  calContentNotInStreak: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  calDayNum: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '600' },
+  
+  calContentInStreak: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  calContentWorkout: { borderWidth: 1.5, borderColor: '#FDE047' }, // Yellow glowing border
+  calIconFire: { fontSize: 16 },
+  calIconDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#F97316' }, // Orange rest dot
+
+  calBottomBtn: { marginTop: Spacing.xxl, backgroundColor: Colors.text, paddingVertical: Spacing.md, borderRadius: BorderRadius.md, alignItems: 'center' },
+  calBottomBtnText: { color: Colors.bg, fontSize: FontSize.md, fontWeight: '800', letterSpacing: 1 },
 });

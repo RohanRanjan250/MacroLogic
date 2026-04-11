@@ -253,15 +253,28 @@ export function getGymStreak(workoutLogs: { date: string }[]): number {
   // Find the earliest actual workout date in this active window so we don't over-count 
   // imaginary days before they started gymming.
   let startOffset = 0;
+  let hasEarliest = false;
   for (let dayOffset = activeDays; dayOffset >= 0; dayOffset--) {
      const d = new Date(today);
      d.setDate(d.getDate() - dayOffset);
      if (workoutDays.has(d.toISOString().split('T')[0])) {
          startOffset = dayOffset;
+         hasEarliest = true;
          break;
      }
   }
 
-  const streakDays = startOffset + 1;
-  return workoutDays.has(today.toISOString().split('T')[0]) || streakDays > 1 ? streakDays : 0;
+  if (!hasEarliest) return 0;
+
+  // The user explicitly desires the numeric UI output to strictly reflect the COUNT of logged active days within the contiguous streak boundary.
+  let trueActiveWorkoutCount = 0;
+  for (let dayOffset = 0; dayOffset <= startOffset; dayOffset++) {
+     const d = new Date(today);
+     d.setDate(d.getDate() - dayOffset);
+     if (workoutDays.has(d.toISOString().split('T')[0])) {
+         trueActiveWorkoutCount++;
+     }
+  }
+
+  return trueActiveWorkoutCount;
 }
