@@ -24,6 +24,7 @@ export interface Profile {
   learnedExpenditure?: number;
   lastWeightPromptDate?: string; // for 2-day weight popup
   waterRetentionPauseUntil?: number; // timestamp in MS
+  katchMcardleActive?: boolean;
 }
 
 export interface FoodEntry {
@@ -42,12 +43,33 @@ export interface FoodEntry {
   iron?: number;
   calcium?: number;
   sodium?: number;
+  vitaminB1?: number;
+  vitaminB2?: number;
+  vitaminB3?: number;
+  vitaminB5?: number;
+  vitaminB6?: number;
+  biotin?: number;
+  folicAcid?: number;
+  vitaminD2?: number;
+  vitaminE?: number;
+  vitaminK1?: number;
+  zinc?: number;
+  magnesium?: number;
+  phosphorus?: number;
+  copper?: number;
+  potassium?: number;
+  chromium?: number;
+  selenium?: number;
+  manganese?: number;
+  molybdenum?: number;
   source: 'manual' | 'ai' | 'photo' | 'tile';
 }
 
 export interface DailyLog {
   date: string;
   weight?: number;
+  bodyFat?: number;
+  muscleMass?: number;
   calories: number;
   protein: number;
   carbs: number;
@@ -60,6 +82,25 @@ export interface DailyLog {
   iron?: number;
   calcium?: number;
   sodium?: number;
+  vitaminB1?: number;
+  vitaminB2?: number;
+  vitaminB3?: number;
+  vitaminB5?: number;
+  vitaminB6?: number;
+  biotin?: number;
+  folicAcid?: number;
+  vitaminD2?: number;
+  vitaminE?: number;
+  vitaminK1?: number;
+  zinc?: number;
+  magnesium?: number;
+  phosphorus?: number;
+  copper?: number;
+  potassium?: number;
+  chromium?: number;
+  selenium?: number;
+  manganese?: number;
+  molybdenum?: number;
   waterMl?: number;      // Deprecated in favor of water? Keeping for parsing safety
   water?: number;        // water intake in L
   creatine?: boolean;
@@ -104,6 +145,26 @@ export interface FrequentFood {
   ironPer?: number;
   calciumPer?: number;
   sodiumPer?: number;
+  isSupplement?: boolean;
+  vitaminB1Per?: number;
+  vitaminB2Per?: number;
+  vitaminB3Per?: number;
+  vitaminB5Per?: number;
+  vitaminB6Per?: number;
+  biotinPer?: number;
+  folicAcidPer?: number;
+  vitaminD2Per?: number;
+  vitaminEPer?: number;
+  vitaminK1Per?: number;
+  zincPer?: number;
+  magnesiumPer?: number;
+  phosphorusPer?: number;
+  copperPer?: number;
+  potassiumPer?: number;
+  chromiumPer?: number;
+  seleniumPer?: number;
+  manganesePer?: number;
+  molybdenumPer?: number;
 }
 
 export interface EpochSnapshot {
@@ -115,6 +176,11 @@ export interface EpochSnapshot {
   weightDelta: number;
   volumeDelta: number;
   pwr: number;
+  startMuscle?: number;
+  startFat?: number;
+  endMuscle?: number;
+  endFat?: number;
+  qualityScore?: number;
 }
 
 export interface BrainInsight {

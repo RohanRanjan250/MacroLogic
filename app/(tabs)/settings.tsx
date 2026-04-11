@@ -13,7 +13,29 @@ import { generateSeedData } from '../../src/lib/seedData';
 import { evaluateEpoch } from '../../src/lib/brain';
 import { router } from 'expo-router';
 
-const EMOJI_OPTIONS = ['🥛', '🍌', '🥣', '🫓', '🥤', '🍳', '🍗', '🥜', '🍚', '🥦', '🧀', '🍞', '🥩', '🐟', '🥑'];
+const EMOJI_OPTIONS = ['🥛', '🍌', '🥣', '🫓', '🥤', '🍳', '🍗', '🥜', '🍚', '🥦', '🧀', '🍞', '🥩', '🐟', '🥑', '💊', '🪄', '⚡️'];
+
+const EXTRA_MICROS = [
+  { key: 'vitaminB1', label: 'Vit B1', unit: 'mg' },
+  { key: 'vitaminB2', label: 'Vit B2', unit: 'mg' },
+  { key: 'vitaminB3', label: 'Vit B3', unit: 'mg' },
+  { key: 'vitaminB5', label: 'Vit B5', unit: 'mg' },
+  { key: 'vitaminB6', label: 'Vit B6', unit: 'mg' },
+  { key: 'biotin', label: 'Biotin', unit: 'mcg' },
+  { key: 'folicAcid', label: 'FolicA', unit: 'mcg' },
+  { key: 'vitaminD2', label: 'Vit D2', unit: 'mcg' },
+  { key: 'vitaminE', label: 'Vit E', unit: 'mg' },
+  { key: 'vitaminK1', label: 'Vit K1', unit: 'mcg' },
+  { key: 'zinc', label: 'Zinc', unit: 'mg' },
+  { key: 'magnesium', label: 'Magnes.', unit: 'mg' },
+  { key: 'phosphorus', label: 'Phosp.', unit: 'mg' },
+  { key: 'copper', label: 'Copper', unit: 'mg' },
+  { key: 'potassium', label: 'Potass.', unit: 'mg' },
+  { key: 'chromium', label: 'Chrom.', unit: 'mcg' },
+  { key: 'selenium', label: 'Selen.', unit: 'mcg' },
+  { key: 'manganese', label: 'Mangan.', unit: 'mg' },
+  { key: 'molybdenum', label: 'Molyb.', unit: 'mcg' },
+];
 
 export default function SettingsScreen() {
   const {
@@ -40,6 +62,9 @@ export default function SettingsScreen() {
   const [foodCalcium, setFoodCalcium] = useState('');
   const [foodSodium, setFoodSodium] = useState('');
   const [microLoading, setMicroLoading] = useState(false);
+  
+  const [isSupplement, setIsSupplement] = useState(false);
+  const [extraMicros, setExtraMicros] = useState<Record<string, string>>({});
 
   // Photo scanner
   const [scanLoading, setScanLoading] = useState(false);
@@ -71,25 +96,44 @@ export default function SettingsScreen() {
 
   const handleAddFood = async () => {
     if (!foodName.trim()) { Alert.alert('Name required'); return; }
-    if (!foodCalPer || !foodProtPer) { Alert.alert('Calories & Protein are mandatory'); return; }
+    if (!isSupplement && (!foodCalPer || !foodProtPer)) { Alert.alert('Calories & Protein are mandatory'); return; }
     const qty = parseFloat(foodDefaultQty) || 1;
-    const food: FrequentFood = {
+    
+    // Supplement skip macros
+    const c = isSupplement ? 0 : parseFloat(foodCalPer) || 0;
+    const p = isSupplement ? 0 : parseFloat(foodProtPer) || 0;
+    const ch = isSupplement ? 0 : parseFloat(foodCarbPer) || 0;
+    const f = isSupplement ? 0 : parseFloat(foodFatPer) || 0;
+
+    const food: any = {
       id: Date.now().toString(),
       name: foodName.trim(),
       emoji: foodEmoji,
       unit: foodUnit,
       defaultQty: qty,
-      caloriesPer: (parseFloat(foodCalPer) || 0) / qty,
-      proteinPer: (parseFloat(foodProtPer) || 0) / qty,
-      carbsPer: (parseFloat(foodCarbPer) || 0) / qty,
-      fatPer: (parseFloat(foodFatPer) || 0) / qty,
+      isSupplement,
+      caloriesPer: c / qty,
+      proteinPer: p / qty,
+      carbsPer: ch / qty,
+      fatPer: f / qty,
       fiberPer: foodFiber ? (parseFloat(foodFiber) || 0) / qty : undefined,
       vitaminCPer: foodVitC ? (parseFloat(foodVitC) || 0) / qty : undefined,
       ironPer: foodIron ? (parseFloat(foodIron) || 0) / qty : undefined,
       calciumPer: foodCalcium ? (parseFloat(foodCalcium) || 0) / qty : undefined,
       sodiumPer: foodSodium ? (parseFloat(foodSodium) || 0) / qty : undefined,
     };
-    await addFrequentFood(food);
+    
+    for (const m of EXTRA_MICROS) {
+      const sv = extraMicros[m.key];
+      if (sv) {
+        const v = parseFloat(sv);
+        if (!isNaN(v)) {
+          food[`${m.key}Per`] = v / qty;
+        }
+      }
+    }
+
+    await addFrequentFood(food as FrequentFood);
     resetFoodForm();
     Alert.alert('✅ Added', `${food.name} added.`);
   };
@@ -97,6 +141,7 @@ export default function SettingsScreen() {
   const resetFoodForm = () => {
     setFoodName(''); setFoodCalPer(''); setFoodProtPer(''); setFoodCarbPer(''); setFoodFatPer('');
     setFoodFiber(''); setFoodVitC(''); setFoodIron(''); setFoodCalcium(''); setFoodSodium('');
+    setIsSupplement(false); setExtraMicros({});
     setShowAddFood(false);
   };
 
@@ -190,8 +235,8 @@ export default function SettingsScreen() {
     </View>
   );
 
-  const renderMicroInput = (label: string, value: string, onChange: (t: string) => void, unit: string) => (
-    <View style={styles.microInputGroup}>
+  const renderMicroInput = (label: string, value: string, onChange: (t: string) => void, unit: string, key?: string) => (
+    <View key={key} style={styles.microInputGroup}>
       <Text style={styles.microLabel}>{label}</Text>
       <TextInput style={styles.microInput} value={value} onChangeText={onChange} keyboardType="numeric" placeholderTextColor={Colors.textMuted} placeholder="—" />
       <Text style={styles.microUnit}>{unit}</Text>
@@ -259,6 +304,16 @@ export default function SettingsScreen() {
         ) : (
           <View style={styles.addFoodForm}>
             <Text style={styles.formTitle}>New Food</Text>
+            
+            <View style={styles.unitRow}>
+              <TouchableOpacity style={[styles.unitBtn, !isSupplement && styles.unitBtnActive]} onPress={() => setIsSupplement(false)}>
+                <Text style={[styles.unitBtnText, !isSupplement && styles.unitBtnTextActive]}>🍔 Food</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.unitBtn, isSupplement && styles.unitBtnActive]} onPress={() => setIsSupplement(true)}>
+                <Text style={[styles.unitBtnText, isSupplement && styles.unitBtnTextActive]}>💊 Supplement</Text>
+              </TouchableOpacity>
+            </View>
+
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.emojiRow}>
               {EMOJI_OPTIONS.map(e => (
                 <TouchableOpacity key={e} style={[styles.emojiBtn, foodEmoji === e && styles.emojiBtnActive]} onPress={() => setFoodEmoji(e)}>
@@ -266,7 +321,7 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            {renderInput('Food Name *', foodName, setFoodName, '', 'default')}
+            {renderInput('Name *', foodName, setFoodName, '', 'default')}
             <Text style={styles.inputLabel}>Unit</Text>
             <View style={styles.unitRow}>
               {(['g', 'ml', 'unit', 'scoop'] as const).map(u => (
@@ -276,28 +331,48 @@ export default function SettingsScreen() {
               ))}
             </View>
             {renderInput(`Default Qty (${foodUnit})`, foodDefaultQty, setFoodDefaultQty)}
-            <Text style={[styles.inputLabel, { marginTop: 4, marginBottom: 0, color: Colors.textMuted }]}>
-              Macros per {foodDefaultQty || '1'} {foodUnit} (required):
-            </Text>
-            {renderInput('Calories *', foodCalPer, setFoodCalPer, 'kcal')}
-            {renderInput('Protein *', foodProtPer, setFoodProtPer, 'g')}
-            {renderInput('Carbs *', foodCarbPer, setFoodCarbPer, 'g')}
-            {renderInput('Fat *', foodFatPer, setFoodFatPer, 'g')}
+            
+            {!isSupplement && (
+              <>
+                <Text style={[styles.inputLabel, { marginTop: 4, marginBottom: 0, color: Colors.textMuted }]}>
+                  Macros per {foodDefaultQty || '1'} {foodUnit} (required):
+                </Text>
+                {renderInput('Calories *', foodCalPer, setFoodCalPer, 'kcal')}
+                {renderInput('Protein *', foodProtPer, setFoodProtPer, 'g')}
+                {renderInput('Carbs *', foodCarbPer, setFoodCarbPer, 'g')}
+                {renderInput('Fat *', foodFatPer, setFoodFatPer, 'g')}
+              </>
+            )}
 
             {/* Micronutrients section */}
             <View style={styles.microSection}>
               <View style={styles.microHeader}>
-                <Text style={styles.microTitle}>🧪 Micronutrients (optional)</Text>
-                <TouchableOpacity style={styles.aiBtn} onPress={handleAIAutofillMicros} disabled={microLoading}>
-                  <Text style={styles.aiBtnText}>{microLoading ? '⏳...' : '🤖 AI Fill'}</Text>
-                </TouchableOpacity>
+                <Text style={styles.microTitle}>{isSupplement ? '💊 Master Trace Array' : '🧪 Micronutrients (optional)'}</Text>
+                {!isSupplement && (
+                  <TouchableOpacity style={styles.aiBtn} onPress={handleAIAutofillMicros} disabled={microLoading}>
+                    <Text style={styles.aiBtnText}>{microLoading ? '⏳...' : '🤖 AI Fill'}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
               <View style={styles.microGrid}>
-                {renderMicroInput('Fiber', foodFiber, setFoodFiber, 'g')}
+                {!isSupplement && renderMicroInput('Fiber', foodFiber, setFoodFiber, 'g')}
                 {renderMicroInput('Vit C', foodVitC, setFoodVitC, 'mg')}
                 {renderMicroInput('Iron', foodIron, setFoodIron, 'mg')}
                 {renderMicroInput('Calcium', foodCalcium, setFoodCalcium, 'mg')}
                 {renderMicroInput('Sodium', foodSodium, setFoodSodium, 'mg')}
+                
+                {/* Advanced Array (Only for Supplements) */}
+                {isSupplement && (
+                  <View style={{ marginTop: Spacing.sm, gap: 8 }}>
+                    {EXTRA_MICROS.map(m => renderMicroInput(
+                      m.label,
+                      extraMicros[m.key] || '',
+                      (v) => setExtraMicros(p => ({ ...p, [m.key]: v })),
+                      m.unit,
+                      m.key
+                    ))}
+                  </View>
+                )}
               </View>
             </View>
 

@@ -17,6 +17,28 @@ const SCREEN_W = Dimensions.get('window').width;
 const WATER_STEP = 250;
 const CHART_W = SCREEN_W - Spacing.lg * 4;
 
+const EXTRA_MICROS = [
+  { key: 'vitaminB1', label: 'Vit B1', unit: 'mg', target: 1.2 },
+  { key: 'vitaminB2', label: 'Vit B2', unit: 'mg', target: 1.3 },
+  { key: 'vitaminB3', label: 'Vit B3', unit: 'mg', target: 16 },
+  { key: 'vitaminB5', label: 'Vit B5', unit: 'mg', target: 5 },
+  { key: 'vitaminB6', label: 'Vit B6', unit: 'mg', target: 1.3 },
+  { key: 'biotin', label: 'Biotin', unit: 'mcg', target: 30 },
+  { key: 'folicAcid', label: 'FolicA', unit: 'mcg', target: 400 },
+  { key: 'vitaminD2', label: 'Vit D2', unit: 'mcg', target: 15 },
+  { key: 'vitaminE', label: 'Vit E', unit: 'mg', target: 15 },
+  { key: 'vitaminK1', label: 'Vit K1', unit: 'mcg', target: 120 },
+  { key: 'zinc', label: 'Zinc', unit: 'mg', target: 11 },
+  { key: 'magnesium', label: 'Magnes.', unit: 'mg', target: 400 },
+  { key: 'phosphorus', label: 'Phosp.', unit: 'mg', target: 700 },
+  { key: 'copper', label: 'Copper', unit: 'mg', target: 0.9 },
+  { key: 'potassium', label: 'Potass.', unit: 'mg', target: 3400 },
+  { key: 'chromium', label: 'Chrom.', unit: 'mcg', target: 35 },
+  { key: 'selenium', label: 'Selen.', unit: 'mcg', target: 55 },
+  { key: 'manganese', label: 'Mangan.', unit: 'mg', target: 2.3 },
+  { key: 'molybdenum', label: 'Molyb.', unit: 'mcg', target: 45 },
+];
+
 type TimeRange = '1W' | '1M' | '3M';
 type LogSection = 'budget' | 'quick' | 'ai' | 'eaten' | 'macros' | 'micros';
 
@@ -79,7 +101,7 @@ export default function LogScreen() {
     for (const food of frequentFoods) {
       const qty = tileQtys[food.id] || 0;
       if (qty <= 0) continue;
-      const mult = qty / food.defaultQty;
+      const mult = qty;
       cal += food.caloriesPer * food.defaultQty * mult;
       prot += food.proteinPer * food.defaultQty * mult;
       carb += food.carbsPer * food.defaultQty * mult;
@@ -93,30 +115,44 @@ export default function LogScreen() {
     const now = new Date();
     const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
     const newEntries: FoodEntry[] = [];
+    let creatineFlag = todayLog.creatine;
+
     for (const food of frequentFoods) {
       const qty = tileQtys[food.id] || 0;
       if (qty <= 0) continue;
-      const mult = qty / food.defaultQty;
-      newEntries.push({
+      const mult = qty;
+
+      if ((food as any).isSupplement && food.name.toLowerCase().includes('creatine')) {
+        creatineFlag = true;
+      }
+
+      const e: any = {
         id: Date.now().toString() + food.id,
         time,
-        description: `${food.emoji || ''} ${food.name} (${qty}${food.unit})`,
+        description: `${food.emoji || ''} ${food.name} (${food.defaultQty * mult}${food.unit})`,
         calories: Math.round(food.caloriesPer * food.defaultQty * mult),
         protein: Math.round(food.proteinPer * food.defaultQty * mult),
         carbs: Math.round(food.carbsPer * food.defaultQty * mult),
         fat: Math.round(food.fatPer * food.defaultQty * mult),
-        // Micronutrient carry-over from frequent food
         fiber: food.fiberPer ? Math.round((food.fiberPer * food.defaultQty * mult) * 10) / 10 : undefined,
         vitaminC: food.vitaminCPer ? Math.round(food.vitaminCPer * food.defaultQty * mult) : undefined,
         iron: food.ironPer ? Math.round((food.ironPer * food.defaultQty * mult) * 10) / 10 : undefined,
         calcium: food.calciumPer ? Math.round(food.calciumPer * food.defaultQty * mult) : undefined,
         sodium: food.sodiumPer ? Math.round(food.sodiumPer * food.defaultQty * mult) : undefined,
         source: 'tile',
-      });
+      };
+      
+      for (const m of EXTRA_MICROS) {
+         if ((food as any)[`${m.key}Per`]) {
+            e[m.key] = Math.round(((food as any)[`${m.key}Per`] * food.defaultQty * mult) * 10) / 10;
+         }
+      }
+
+      newEntries.push(e as FoodEntry);
     }
     const entries = [...todayLog.foodEntries, ...newEntries];
     const totals = recalcTotals(entries);
-    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
+    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries, creatine: creatineFlag });
     setTileQtys({});
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     Alert.alert('✅ Synced!', `Added ${newEntries.length} items.`);
@@ -288,7 +324,13 @@ export default function LogScreen() {
   const handleInstantAdd = async (food: any) => {
     const now = new Date();
     const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-    const entry: FoodEntry = {
+    
+    let creatineFlag = todayLog.creatine;
+    if (food.isSupplement && food.name.toLowerCase().includes('creatine')) {
+      creatineFlag = true;
+    }
+
+    const e: any = {
       id: Date.now().toString() + food.id,
       time,
       description: `${food.emoji || ''} ${food.name} (${food.defaultQty}${food.unit})`,
@@ -303,9 +345,16 @@ export default function LogScreen() {
       sodium: food.sodiumPer ? Math.round(food.sodiumPer * food.defaultQty) : undefined,
       source: 'manual',
     };
-    const entries = [...todayLog.foodEntries, entry];
+    
+    for (const m of EXTRA_MICROS) {
+      if (food[`${m.key}Per`]) {
+        e[m.key] = Math.round((food[`${m.key}Per`] * food.defaultQty) * 10) / 10;
+      }
+    }
+
+    const entries = [...todayLog.foodEntries, e as FoodEntry];
     const totals = recalcTotals(entries);
-    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
+    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries, creatine: creatineFlag });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
@@ -314,11 +363,13 @@ export default function LogScreen() {
       {frequentFoods.length > 0 ? (
         <>
           {frequentFoods.map((food, idx) => {
-            const cal = Math.round(food.caloriesPer * food.defaultQty);
-            const p = Math.round(food.proteinPer * food.defaultQty);
-            const c = Math.round(food.carbsPer * food.defaultQty);
-            const f = Math.round(food.fatPer * food.defaultQty);
             const qty = tileQtys[food.id] || 0;
+            const mult = qty > 0 ? qty : 1;
+            
+            const cal = Math.round(food.caloriesPer * food.defaultQty * mult);
+            const p = Math.round(food.proteinPer * food.defaultQty * mult);
+            const c = Math.round(food.carbsPer * food.defaultQty * mult);
+            const f = Math.round(food.fatPer * food.defaultQty * mult);
 
             return (
               <View key={food.id} style={[styles.quickListItem, idx === frequentFoods.length - 1 && activeTileCount === 0 && { borderBottomWidth: 0 }]}>
@@ -326,11 +377,11 @@ export default function LogScreen() {
                 <View style={styles.quickListCenter}>
                   <Text style={styles.quickListName}>{food.name}</Text>
                   <View style={styles.quickListMacros}>
-                    <Text style={styles.quickListMacroText}>{cal} kcal</Text>
+                    <Text style={[styles.quickListMacroText, qty > 0 && { color: Colors.accent, fontWeight: '800' }]}>{cal} kcal</Text>
                     <Text style={styles.quickListMacroDot}> • </Text>
                     <Text style={styles.quickListMacroText}>{p}P {f}F {c}C</Text>
                     <Text style={styles.quickListMacroDot}> • </Text>
-                    <Text style={styles.quickListMacroText}>{food.defaultQty} {food.unit}</Text>
+                    <Text style={[styles.quickListMacroText, qty > 0 && { color: Colors.text, fontWeight: '700' }]}>{food.defaultQty * mult}{food.unit}</Text>
                   </View>
                 </View>
                 <View style={styles.stepperContainer}>
@@ -339,7 +390,7 @@ export default function LogScreen() {
                       <TouchableOpacity style={styles.stepperBtn} onPress={() => handleTileQtyChange(food.id, qty - 1)}>
                         <Text style={styles.stepperIcon}>−</Text>
                       </TouchableOpacity>
-                      <Text style={styles.stepperValue}>{qty}</Text>
+                      <Text style={styles.stepperValue}>{qty}x</Text>
                     </>
                   )}
                   <TouchableOpacity style={[styles.stepperBtn, styles.stepperBtnAdd]} onPress={() => handleTileQtyChange(food.id, qty + 1)}>
@@ -463,6 +514,13 @@ export default function LogScreen() {
         <VitaminBar name="Calcium" value={todayLog.calcium || 0} unit="mg" target={1000} />
         <VitaminBar name="Fiber" value={todayLog.fiber || 0} unit="g" target={25} />
         <VitaminBar name="Sodium" value={todayLog.sodium || 0} unit="mg" target={2300} />
+        
+        {/* Dynamic Extended Supplements */}
+        {EXTRA_MICROS.map(m => {
+          const val = (todayLog as any)[m.key];
+          if (!val || val <= 0) return null;
+          return <VitaminBar key={m.key} name={m.label} value={val} unit={m.unit} target={m.target} />;
+        })}
       </GlassCard>
       <RangeSelector value={microRange} onChange={setMicroRange} />
       <GlassCard><Text style={styles.chartLabel}>💊 Vitamin C (mg)</Text><MiniChart data={vitCChart.data} labels={vitCChart.labels} color="#FB923C" /></GlassCard>
@@ -472,7 +530,7 @@ export default function LogScreen() {
     </>
   );
 
-  const sectionContent: Record<LogSection, () => JSX.Element> = {
+  const sectionContent: Record<LogSection, () => React.ReactNode> = {
     budget: renderBudget,
     quick: renderQuickLog,
     ai: renderAiLogger,
@@ -571,18 +629,33 @@ function VitaminBar({ name, value, unit, target }: { name: string; value: number
 function recalcTotals(entries: FoodEntry[]) {
   let cal = 0, prot = 0, carb = 0, fat = 0, fiber = 0;
   let vitA = 0, vitC = 0, vitD = 0, vitB12 = 0, iron = 0, calcium = 0, sodium = 0;
+  
+  const ext: Record<string, number> = {};
+  for (const m of EXTRA_MICROS) ext[m.key] = 0;
+
   for (const e of entries) {
     cal += e.calories; prot += e.protein; carb += e.carbs; fat += e.fat;
     fiber += e.fiber || 0; vitA += e.vitaminA || 0; vitC += e.vitaminC || 0;
     vitD += e.vitaminD || 0; vitB12 += e.vitaminB12 || 0;
     iron += e.iron || 0; calcium += e.calcium || 0; sodium += e.sodium || 0;
+    
+    for (const m of EXTRA_MICROS) {
+      if ((e as any)[m.key]) ext[m.key] += (e as any)[m.key];
+    }
   }
-  return {
+  
+  const result: any = {
     calories: Math.round(cal), protein: Math.round(prot), carbs: Math.round(carb), fat: Math.round(fat),
     fiber: Math.round(fiber), vitaminA: Math.round(vitA), vitaminC: Math.round(vitC),
     vitaminD: Math.round(vitD * 10) / 10, vitaminB12: Math.round(vitB12 * 10) / 10,
     iron: Math.round(iron * 10) / 10, calcium: Math.round(calcium), sodium: Math.round(sodium),
   };
+  
+  for (const m of EXTRA_MICROS) {
+    result[m.key] = Math.round(ext[m.key] * 10) / 10;
+  }
+  
+  return result;
 }
 
 const vitStyles = StyleSheet.create({
