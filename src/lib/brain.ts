@@ -751,3 +751,33 @@ export function generateInsights(
 
   return insights.filter(Boolean);
 }
+
+// ——————————————————————————————————————————————
+// 9. DYNAMIC SURPLUS CALCULATION
+// ——————————————————————————————————————————————
+
+export function calculateDynamicSurplus(
+  currentWeight: number, 
+  targetWeight: number, 
+  targetMonths: number, 
+  bulkStyle: 'lean' | 'aggressive'
+): number {
+  const weightToGain = targetWeight - currentWeight;
+  const totalDays = targetMonths * 30.4375;
+  
+  if (!targetMonths || targetMonths <= 0 || weightToGain <= 0) {
+    return bulkStyle === 'aggressive' ? 500 : 250;
+  }
+
+  // Core Thermodynamic Formula (7700 kcal per 1kg body mass)
+  let calculatedSurplus = (weightToGain * 7700) / totalDays;
+
+  // HARD GUARDRAILS (Biologically safe clamping ranges)
+  const MAX_SURPLUS = bulkStyle === 'aggressive' ? 600 : 350; 
+  const MIN_SURPLUS = bulkStyle === 'aggressive' ? 300 : 150;
+
+  // Clamp the calculation between our safety limits
+  calculatedSurplus = Math.max(MIN_SURPLUS, Math.min(calculatedSurplus, MAX_SURPLUS));
+
+  return Math.round(calculatedSurplus);
+}

@@ -1,14 +1,14 @@
-import React, { useMemo, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Dimensions, TouchableOpacity, TextInput } from 'react-native';
-import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
-import { useStore } from '../../src/store';
+import React, { useEffect, useMemo } from 'react';
+import { Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { LineChart } from 'react-native-chart-kit';
 import GlassCard from '../../src/components/GlassCard';
+import SquircleButton from '../../src/components/SquircleButton';
 import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
-import SquircleButton from '../../src/components/SquircleButton';
-import { calcExpenditure, getWeightTrend, getProteinStreak, getCalorieStreak, getWaterStreak, getCreatineStreak, checkAutoAdjust } from '../../src/lib/expenditure';
-import { generateInsights, runTruthCheck, evaluateEpoch } from '../../src/lib/brain';
-import { LineChart } from 'react-native-chart-kit';
+import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, calculateDynamicSurplus } from '../../src/lib/brain';
+import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend } from '../../src/lib/expenditure';
+import { useStore } from '../../src/store';
+import { BorderRadius, Colors, FontSize, Spacing } from '../../src/theme';
 
 const SCREEN_W = Dimensions.get('window').width;
 
@@ -33,13 +33,75 @@ export default function DashboardScreen() {
   useEffect(() => {
     if (!profile || dailyLogs.length < 3) return;
 
-    // Epoch Evaluation (21-Day Logic)
+    let profileUpdates: Partial<typeof profile> = {};
+    let shouldUpdateProfile = false;
+
+    // Day 7 TDEE Metamorphosis (firstWeekLockout)
+    if (dailyLogs.length >= 7 && !profile.firstWeekLockout) {
+      const firstWeek = dailyLogs.slice(0, 7);
+      const validCals = firstWeek.filter(l => l.calories > 0);
+      const validWeights = firstWeek.filter(l => l.weight != null);
+      if (validCals.length >= 5 && validWeights.length >= 2) {
+         const startW = validWeights[0].weight!;
+         const endW = validWeights[validWeights.length - 1].weight!;
+         const weightDelta = endW - startW;
+         const totalCals = validCals.reduce((s, l) => s + l.calories, 0);
+         const days = validCals.length;
+         const trueTDEE = Math.round((totalCals - (weightDelta * 7700)) / days);
+         
+         profileUpdates.firstWeekLockout = true;
+         profileUpdates.learnedExpenditure = trueTDEE;
+         shouldUpdateProfile = true;
+      }
+    }
+
+    // Day 21 Master Handler State Synchronization
     if (dailyLogs.length >= 21) {
       const evalRes = evaluateEpoch(dailyLogs, workoutLogs, profile);
       if (evalRes && !epochSnapshots.some(e => e.id === evalRes.snapshot.id)) {
         addEpochSnapshot(evalRes.snapshot);
         if (evalRes.hardBaselineLock) {
-          setProfile({ ...profile, learnedExpenditure: evalRes.hardBaselineLock });
+          const { snapshot, hardBaselineLock } = evalRes;
+          const strategyInsight = getNextBlockStrategy(snapshot);
+
+          let newDailyCalorieTarget = hardBaselineLock;
+          if (profile.goal === 'bulk') {
+            const currentWeight = dailyLogs[dailyLogs.length - 1]?.weight || profile.weight;
+            const dynamicSurplus = calculateDynamicSurplus(
+              currentWeight,
+              profile.targetWeight || currentWeight,
+              profile.targetMonths || 0,
+              profile.bulkStyle || 'lean'
+            );
+            newDailyCalorieTarget += dynamicSurplus;
+          } else if (profile.goal === 'cut') {
+            const currentWeight = dailyLogs[dailyLogs.length - 1]?.weight || profile.weight;
+            const wToLose = currentWeight - (profile.targetWeight || currentWeight);
+            const totalDays = (profile.targetMonths || 0) * 30.4375;
+            if (wToLose > 0 && totalDays > 0) {
+               let def = (wToLose * 7700) / totalDays;
+               newDailyCalorieTarget -= Math.max(250, Math.min(def, 1000));
+            } else {
+               newDailyCalorieTarget -= 500;
+            }
+          }
+
+          if (strategyInsight?.title.includes('Dirty Bulk Warning')) {
+            newDailyCalorieTarget -= 200; // Auto-restrict 200 kcal strictly from dietary fats
+          }
+          if (strategyInsight?.title.includes('Stagnant Strength')) {
+            newDailyCalorieTarget += 150; // Auto-bump 150 kcal for glycogen replenishment
+          }
+          if (strategyInsight?.title.includes('EMERGENCY MUSCLE SPARING')) {
+            newDailyCalorieTarget = hardBaselineLock; // Drop back to hard maintenance immediately
+          }
+
+          profileUpdates.learnedExpenditure = hardBaselineLock;
+          profileUpdates.calorieBudget = Math.round(newDailyCalorieTarget);
+          profileUpdates.protein = strategyInsight?.title.includes('EMERGENCY MUSCLE SPARING')
+            ? Math.round(profile.weight * 2.6)
+            : Math.round(profile.weight * (profile.goal === 'cut' ? 2.4 : 2.0));
+          shouldUpdateProfile = true;
         }
       }
     }
@@ -49,10 +111,15 @@ export default function DashboardScreen() {
       if (ins) addInsight(ins);
     }
 
-    // Also update learned expenditure
+    // Truth check updates
     const truth = runTruthCheck(dailyLogs, profile);
-    if (truth && truth.delta !== 0) {
-      setProfile({ ...profile, learnedExpenditure: truth.newExpenditure });
+    if (truth && truth.delta !== 0 && !shouldUpdateProfile) {
+      profileUpdates.learnedExpenditure = truth.newExpenditure;
+      shouldUpdateProfile = true;
+    }
+
+    if (shouldUpdateProfile) {
+      setProfile({ ...profile, ...profileUpdates });
     }
   }, [dailyLogs.length, workoutLogs.length]);
 
@@ -86,7 +153,7 @@ export default function DashboardScreen() {
   // Body Composition Audit Logic
   const oldestLog = dailyLogs.length > 0 ? dailyLogs[0].date : today;
   const daysSinceStart = Math.floor((new Date(today).getTime() - new Date(oldestLog).getTime()) / (1000 * 60 * 60 * 24));
-  
+
   const logsWithComp = dailyLogs.filter(l => l.bodyFat && l.muscleMass);
   const lastCompLog = logsWithComp.length > 0 ? logsWithComp[logsWithComp.length - 1].date : oldestLog;
   const daysSinceLastComp = Math.floor((new Date(today).getTime() - new Date(lastCompLog).getTime()) / (1000 * 60 * 60 * 24));
@@ -101,18 +168,18 @@ export default function DashboardScreen() {
     const bf = parseFloat(inputFat);
     const smm = parseFloat(inputMuscle);
     if (isNaN(bf) || isNaN(smm)) return;
-    
+
     if (profile) {
       const currentWeight = dailyLogs.find(l => l.date === today)?.weight || profile.weight;
       const lbm = currentWeight * (1 - bf / 100);
       const newBmr = Math.round(370 + (21.6 * lbm));
-      
+
       let mult = 1.2;
       if (profile.intensity === 'light') mult = 1.375;
       if (profile.intensity === 'moderate') mult = 1.55;
       if (profile.intensity === 'very_active') mult = 1.725;
       if (profile.intensity === 'extra_active') mult = 1.9;
-      
+
       const newTdee = Math.round(newBmr * mult);
       await setProfile({
         ...profile,
@@ -137,7 +204,7 @@ export default function DashboardScreen() {
     if (lg) {
       status = lg.calories > 300 ? 'tracked' : 'fasting';
     }
-    return { date: ds, status, isToday: i === 6, label: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()], dateNum: d.getDate() };
+    return { date: ds, status, isToday: i === 6, label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()], dateNum: d.getDate() };
   });
 
   const chartData = useMemo(() => {
@@ -153,9 +220,9 @@ export default function DashboardScreen() {
     const sliceRaw = trend.raw.slice(-days);
 
     const validRaw = sliceRaw.filter(r => r > 0);
-    const average = validRaw.length > 0 ? (validRaw.reduce((a,b)=>a+b,0) / validRaw.length).toFixed(1) : '—';
-    const difference = validRaw.length > 1 ? (validRaw[validRaw.length-1] - validRaw[0]).toFixed(1) : '—';
-    const dateStr = sliceDates.length > 1 ? `${sliceDates[0]} - ${sliceDates[sliceDates.length-1]}` : '—';
+    const average = validRaw.length > 0 ? (validRaw.reduce((a, b) => a + b, 0) / validRaw.length).toFixed(1) : '—';
+    const difference = validRaw.length > 1 ? (validRaw[validRaw.length - 1] - validRaw[0]).toFixed(1) : '—';
+    const dateStr = sliceDates.length > 1 ? `${sliceDates[0]} - ${sliceDates[sliceDates.length - 1]}` : '—';
 
     return { dates: sliceDates, smoothed: sliceSmoothed, raw: sliceRaw, average, difference, dateStr };
   }, [trend, graphRange]);
@@ -197,22 +264,22 @@ export default function DashboardScreen() {
             {needsMandatoryComp ? "MANDATORY LOG REQUIRED. Please enter your Body Fat % and Skeletal Muscle Mass before accessing insights." : "It's been 7 days! Log your body composition."}
           </Text>
           <View style={{ flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.md }}>
-             <TextInput
-                style={[styles.input, { flex: 1 }]}
-                placeholder="Body Fat %"
-                placeholderTextColor={Colors.textMuted}
-                keyboardType="numeric"
-                value={inputFat}
-                onChangeText={setInputFat}
-             />
-             <TextInput
-                style={[styles.input, { flex: 1 }]}
-                placeholder="Muscle Mass (kg)"
-                placeholderTextColor={Colors.textMuted}
-                keyboardType="numeric"
-                value={inputMuscle}
-                onChangeText={setInputMuscle}
-             />
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              placeholder="Body Fat %"
+              placeholderTextColor={Colors.textMuted}
+              keyboardType="numeric"
+              value={inputFat}
+              onChangeText={setInputFat}
+            />
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              placeholder="Muscle Mass (kg)"
+              placeholderTextColor={Colors.textMuted}
+              keyboardType="numeric"
+              value={inputMuscle}
+              onChangeText={setInputMuscle}
+            />
           </View>
           <SquircleButton title="Save Composition" onPress={submitBodyComp} variant={needsMandatoryComp ? 'danger' : 'primary'} />
         </GlassCard>
@@ -228,10 +295,10 @@ export default function DashboardScreen() {
           <Text style={styles.heroLabel}>Calories eaten</Text>
         </View>
         <View style={styles.heroRingCol}>
-          <SvgRing 
-            progress={budget > 0 ? consumed / budget : 0} 
-            size={120} 
-            strokeWidth={14} 
+          <SvgRing
+            progress={budget > 0 ? consumed / budget : 0}
+            size={120}
+            strokeWidth={14}
             color={consumed > budget ? Colors.danger : Colors.text}
             bgColor="rgba(255,255,255,0.1)"
           >
@@ -256,7 +323,7 @@ export default function DashboardScreen() {
         </GlassCard>
 
         <GlassCard style={styles.microCard}>
-            <View style={styles.microNumRow}>
+          <View style={styles.microNumRow}>
             <Text style={styles.microCardValue}>{Math.round(selectedLog?.carbs || 0)}</Text>
             <Text style={styles.microCardTarget}> /{profile?.carbs || 250}g</Text>
           </View>
@@ -269,7 +336,7 @@ export default function DashboardScreen() {
         </GlassCard>
 
         <GlassCard style={styles.microCard}>
-            <View style={styles.microNumRow}>
+          <View style={styles.microNumRow}>
             <Text style={styles.microCardValue}>{Math.round(selectedLog?.fat || 0)}</Text>
             <Text style={styles.microCardTarget}> /{profile?.fat || 70}g</Text>
           </View>
@@ -294,7 +361,7 @@ export default function DashboardScreen() {
         <StatCard label="Creatine" value={creatineStreak} unit="days" color={Colors.warning} icon="💊" />
       </View>
 
-      
+
 
       {/* ——— BRAIN INSIGHTS ——— */}
       {activeInsights.length > 0 && (
@@ -356,7 +423,7 @@ export default function DashboardScreen() {
                 <Text style={styles.infoBtnText}>i</Text>
               </TouchableOpacity>
             </View>
-            
+
             {showExpInfo && (
               <View style={styles.infoBubble}>
                 <Text style={styles.infoBubbleText}>
@@ -366,20 +433,20 @@ export default function DashboardScreen() {
             )}
 
             <View style={styles.trendChangeRow}>
-               <Text style={styles.trendChangeLabel}>3-day</Text>
-               {chartData.raw.length >= 3 ? (
-                  <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-3]).toFixed(1)} kcal</Text>
-               ) : (
-                  <Text style={styles.trendChangeValue}>—</Text>
-               )}
+              <Text style={styles.trendChangeLabel}>3-day</Text>
+              {chartData.raw.length >= 3 ? (
+                <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length - 1] - chartData.raw[chartData.raw.length - 3]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length - 1] - chartData.raw[chartData.raw.length - 3]).toFixed(1)} kcal</Text>
+              ) : (
+                <Text style={styles.trendChangeValue}>—</Text>
+              )}
             </View>
             <View style={[styles.trendChangeRow, { marginTop: Spacing.sm }]}>
-               <Text style={styles.trendChangeLabel}>7-day</Text>
-               {chartData.raw.length >= 7 ? (
-                  <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length-1] - chartData.raw[chartData.raw.length-7]).toFixed(1)} kcal</Text>
-               ) : (
-                  <Text style={styles.trendChangeValue}>—</Text>
-               )}
+              <Text style={styles.trendChangeLabel}>7-day</Text>
+              {chartData.raw.length >= 7 ? (
+                <Text style={styles.trendChangeValue}>{Number((chartData.raw[chartData.raw.length - 1] - chartData.raw[chartData.raw.length - 7]).toFixed(1)) > 0 ? '+' : ''}{(chartData.raw[chartData.raw.length - 1] - chartData.raw[chartData.raw.length - 7]).toFixed(1)} kcal</Text>
+              ) : (
+                <Text style={styles.trendChangeValue}>—</Text>
+              )}
             </View>
           </GlassCard>
         )}
@@ -388,15 +455,15 @@ export default function DashboardScreen() {
       {/* Weight Trend Chart */}
       {chartData.dates.length > 1 && (
         <GlassCard>
-           <View style={styles.graphHeader}>
+          <View style={styles.graphHeader}>
             <View>
               <Text style={styles.graphSmallLabel}>Average</Text>
-              <Text style={styles.graphStatStr}>{chartData.average} <Text style={{fontSize: 12}}>kg</Text></Text>
+              <Text style={styles.graphStatStr}>{chartData.average} <Text style={{ fontSize: 12 }}>kg</Text></Text>
               <Text style={styles.graphDateStr}>{chartData.dateStr}</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={styles.graphSmallLabel}>Difference</Text>
-              <Text style={styles.graphStatStr}>{Number(chartData.difference) > 0 ? '+' : ''}{chartData.difference} <Text style={{fontSize: 12}}>kg</Text></Text>
+              <Text style={styles.graphStatStr}>{Number(chartData.difference) > 0 ? '+' : ''}{chartData.difference} <Text style={{ fontSize: 12 }}>kg</Text></Text>
             </View>
           </View>
 

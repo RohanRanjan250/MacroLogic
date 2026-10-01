@@ -30,7 +30,7 @@ const MEAL_TEMPLATES = [
   { desc: '🧀 Cheese sandwich', cal: 380, p: 16, c: 40, f: 18, fiber: 2, calcium: 300, sodium: 600 },
 ];
 
-export function generateSeedData(days = 90): { dailyLogs: DailyLog[]; workoutLogs: WorkoutLog[]; frequentFoods: FrequentFood[] } {
+export function generateSeedData(days = 21): { dailyLogs: DailyLog[]; workoutLogs: WorkoutLog[]; frequentFoods: FrequentFood[] } {
   const dailyLogs: DailyLog[] = [];
   const workoutLogs: WorkoutLog[] = [];
 

@@ -186,12 +186,19 @@ function mockEstimate(description: string): MacroResult {
 }
 
 // ——— Autofill Micronutrients for Frequent Foods ———
-const MICRO_PROMPT = `You are a nutrition expert. Given a food item and its known macros, estimate the micronutrients.
-Return ONLY a valid JSON object with NO markdown, NO backticks:
-{"fiber": 0, "vitaminC": 0, "iron": 0, "calcium": 0, "sodium": 0}
+const MICRO_PROMPT = `You are a nutrition expert. Given a food item and its known macros, estimate the micronutrients for the SPECIFIC DEFAULT QUANTITY provided.
+CRITICAL: Do NOT estimate per 100g or 100ml. If the user specifies "Milk (250ml)", your JSON values MUST represent the nutrients in exactly 250ml.
 
-Values: fiber in g, vitaminC in mg, iron in mg, calcium in mg, sodium in mg.
-Be realistic. If it's a processed food, sodium will be higher. If it's vegetables/fruits, vitaminC will be higher.
+Return ONLY a valid JSON object with NO markdown, NO backticks:
+{
+  "fiber": 0, "vitaminC": 0, "iron": 0, "calcium": 0, "sodium": 0,
+  "vitaminB1": 0, "vitaminB2": 0, "vitaminB3": 0, "vitaminB5": 0, "vitaminB6": 0,
+  "biotin": 0, "folicAcid": 0, "vitaminD2": 0, "vitaminE": 0, "vitaminK1": 0,
+  "zinc": 0, "magnesium": 0, "phosphorus": 0, "copper": 0, "potassium": 0,
+  "chromium": 0, "selenium": 0, "manganese": 0, "molybdenum": 0
+}
+
+Units: fiber(g), vitC(mg), iron(mg), calcium(mg), sodium(mg), B1(mg), B2(mg), B3(mg), B5(mg), B6(mg), biotin(mcg), folicAcid(mcg), D2(mcg), E(mg), K1(mcg), zinc(mg), magnesium(mg), phosphorus(mg), copper(mg), potassium(mg), chromium(mcg), selenium(mcg), manganese(mg), molybdenum(mcg).
 
 Food: `;
 
@@ -201,6 +208,25 @@ export interface MicroResult {
   iron: number;
   calcium: number;
   sodium: number;
+  vitaminB1?: number;
+  vitaminB2?: number;
+  vitaminB3?: number;
+  vitaminB5?: number;
+  vitaminB6?: number;
+  biotin?: number;
+  folicAcid?: number;
+  vitaminD2?: number;
+  vitaminE?: number;
+  vitaminK1?: number;
+  zinc?: number;
+  magnesium?: number;
+  phosphorus?: number;
+  copper?: number;
+  potassium?: number;
+  chromium?: number;
+  selenium?: number;
+  manganese?: number;
+  molybdenum?: number;
 }
 
 export async function autofillMicronutrients(
@@ -213,7 +239,7 @@ export async function autofillMicronutrients(
   try {
     const body = {
       contents: [{ parts: [{ text: MICRO_PROMPT + desc }] }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 256 },
+      generationConfig: { temperature: 0.1, maxOutputTokens: 512 },
     };
 
     const response = await fetch(`${GEMINI_ENDPOINT}?key=${API_KEY}`, {
@@ -237,13 +263,32 @@ export async function autofillMicronutrients(
       return fallbackMicros(foodName);
     }
 
-    const parsed = JSON.parse(jsonMatch[0]);
+    const p = JSON.parse(jsonMatch[0]);
     return {
-      fiber: Math.round((parsed.fiber || 0) * 10) / 10,
-      vitaminC: Math.round(parsed.vitaminC || 0),
-      iron: Math.round((parsed.iron || 0) * 10) / 10,
-      calcium: Math.round(parsed.calcium || 0),
-      sodium: Math.round(parsed.sodium || 0),
+      fiber: Math.round((p.fiber || 0) * 10) / 10,
+      vitaminC: Math.round(p.vitaminC || 0),
+      iron: Math.round((p.iron || 0) * 10) / 10,
+      calcium: Math.round(p.calcium || 0),
+      sodium: Math.round(p.sodium || 0),
+      vitaminB1: p.vitaminB1,
+      vitaminB2: p.vitaminB2,
+      vitaminB3: p.vitaminB3,
+      vitaminB5: p.vitaminB5,
+      vitaminB6: p.vitaminB6,
+      biotin: p.biotin,
+      folicAcid: p.folicAcid,
+      vitaminD2: p.vitaminD2,
+      vitaminE: p.vitaminE,
+      vitaminK1: p.vitaminK1,
+      zinc: p.zinc,
+      magnesium: p.magnesium,
+      phosphorus: p.phosphorus,
+      copper: p.copper,
+      potassium: p.potassium,
+      chromium: p.chromium,
+      selenium: p.selenium,
+      manganese: p.manganese,
+      molybdenum: p.molybdenum,
     };
   } catch (e) {
     console.warn('[Gemini Micro] Failed:', e);

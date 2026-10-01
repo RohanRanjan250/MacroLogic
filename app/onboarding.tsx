@@ -1,10 +1,11 @@
 import React, { useState, useRef, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TextInput,
-  TouchableOpacity, Animated, Dimensions, KeyboardAvoidingView, Platform,
+  TouchableOpacity, Animated, Dimensions, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import { Colors, Spacing, FontSize, BorderRadius } from '../src/theme';
 import { useStore, Profile } from '../src/store';
+import { calculateDynamicSurplus } from '../src/lib/brain';
 import SquircleButton from '../src/components/SquircleButton';
 import GlassCard from '../src/components/GlassCard';
 import { router } from 'expo-router';
@@ -31,6 +32,7 @@ export default function OnboardingScreen() {
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
   const [age, setAge] = useState('');
+  const [bodyFat, setBodyFat] = useState('');
   const [sex, setSex] = useState<'male' | 'female'>('male');
 
   // Activity
@@ -62,18 +64,36 @@ export default function OnboardingScreen() {
     const h = parseFloat(height) || 170;
     const w = parseFloat(weight) || 70;
     const a = parseInt(age) || 25;
+    const bf = parseFloat(bodyFat);
 
-    // Mifflin-St Jeor
-    const bmr = sex === 'male'
-      ? 10 * w + 6.25 * h - 5 * a + 5
-      : 10 * w + 6.25 * h - 5 * a - 161;
+    // BMR Calculation (Katch-McArdle if bodyFat exists, else Mifflin-St Jeor)
+    let bmr = 0;
+    if (!isNaN(bf) && bf > 0 && bf < 100) {
+      const lbm = w * (1 - bf / 100);
+      bmr = 370 + (21.6 * lbm);
+    } else {
+      bmr = sex === 'male'
+        ? 10 * w + 6.25 * h - 5 * a + 5
+        : 10 * w + 6.25 * h - 5 * a - 161;
+    }
 
     const mult = ACTIVITY_OPTIONS.find(o => o.value === intensity)?.mult || 1.55;
     const tdee = Math.round(bmr * mult);
 
     let surplus = 0;
-    if (goal === 'bulk') surplus = bulkStyle === 'aggressive' ? 500 : 250;
-    else if (goal === 'cut') surplus = -500;
+    if (goal === 'bulk') {
+      surplus = calculateDynamicSurplus(w, parseFloat(targetWeight) || w, parseInt(targetMonths) || 0, bulkStyle);
+    } else if (goal === 'cut') {
+      const wToLose = w - (parseFloat(targetWeight) || w);
+      const totalDays = (parseInt(targetMonths) || 0) * 30.4375;
+      if (wToLose > 0 && totalDays > 0) {
+         let def = (wToLose * 7700) / totalDays;
+         surplus = -Math.max(250, Math.min(def, 1000));
+         surplus = Math.round(surplus);
+      } else {
+         surplus = -500;
+      }
+    }
 
     const calorieBudget = tdee + surplus;
 
@@ -92,7 +112,7 @@ export default function OnboardingScreen() {
     const carbs = Math.max(0, Math.round(carbCals / 4));
 
     return { bmr: Math.round(bmr), tdee, calorieBudget, protein, fat, carbs, surplus, proteinMult };
-  }, [height, weight, age, sex, intensity, goal, bulkStyle]);
+  }, [height, weight, age, bodyFat, sex, intensity, goal, bulkStyle, targetWeight, targetMonths]);
 
   // ——— Goal Feasibility Warnings ———
   const feasibilityWarnings = useMemo(() => {
@@ -126,6 +146,8 @@ export default function OnboardingScreen() {
     const h = parseFloat(height) || 170;
     const w = parseFloat(weight) || 70;
     const a = parseInt(age) || 25;
+    const bf = parseFloat(bodyFat);
+    const useKatch = !isNaN(bf) && bf > 0 && bf < 100;
 
     const profile: Profile = {
       height: h, weight: w, age: a, sex,
@@ -135,6 +157,7 @@ export default function OnboardingScreen() {
       bmr: calcMacros.bmr, tdee: calcMacros.tdee, calorieBudget: calcMacros.calorieBudget,
       protein: calcMacros.protein, fat: calcMacros.fat, carbs: calcMacros.carbs,
       onboardingComplete: true,
+      katchMcardleActive: useKatch,
     };
 
     await setProfile(profile);
@@ -183,6 +206,7 @@ export default function OnboardingScreen() {
       {renderInput('Height', height, setHeight, 'cm')}
       {renderInput('Weight', weight, setWeight, 'kg')}
       {renderInput('Age', age, setAge, 'yrs')}
+      {renderInput('Body Fat % (Optional)', bodyFat, setBodyFat, '%')}
       <Text style={styles.inputLabel}>Sex</Text>
       {renderChoice(
         [{ label: 'Male', value: 'male', icon: '♂️' }, { label: 'Female', value: 'female', icon: '♀️' }],
@@ -208,7 +232,14 @@ export default function OnboardingScreen() {
           </TouchableOpacity>
         ))}
       </View>
-      <Text style={[styles.inputLabel, { marginTop: Spacing.lg }]}>Activity Level</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: Spacing.lg, marginBottom: Spacing.sm }}>
+        <Text style={[styles.inputLabel, { marginTop: 0, marginBottom: 0 }]}>Activity Level</Text>
+        <TouchableOpacity style={{ marginLeft: 8 }} onPress={() => Alert.alert('Activity Level Guide', 'If someone trains 6 days a week, they should choose Very Active (1.725 multiplier).\n\nWhy: The app\'s definition for Very Active specifically covers "Hard exercise 6–7 days" a week.\n\nException: If you train 6 days a week but also work a highly physical job, choose Extra Active. If you only do light walking 6 days, choose Moderately Active.')}>
+          <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: Colors.textSecondary, fontSize: 12, fontWeight: '800' }}>i</Text>
+          </View>
+        </TouchableOpacity>
+      </View>
       {ACTIVITY_OPTIONS.map(opt => (
         <TouchableOpacity
           key={opt.value}
@@ -279,6 +310,15 @@ export default function OnboardingScreen() {
       <Text style={styles.stepDesc}>Set a target to track your progress.</Text>
       {renderInput('Target Weight', targetWeight, setTargetWeight, 'kg')}
       {renderInput('Time to reach goal', targetMonths, setTargetMonths, 'months')}
+
+      {parseFloat(targetWeight) > 0 && parseInt(targetMonths) > 0 && parseFloat(weight) > 0 && (
+        <GlassCard style={{ marginTop: Spacing.sm }}>
+          <Text style={{ color: Colors.textSecondary, fontSize: 13, fontWeight: '600' }}>Live Weekly Gain Preview:</Text>
+          <Text style={{ color: Colors.accent, fontSize: 16, fontWeight: '800', marginTop: 4 }}>
+            {((parseFloat(targetWeight) - parseFloat(weight)) / (parseInt(targetMonths) * 4.34)).toFixed(2)} kg / week
+          </Text>
+        </GlassCard>
+      )}
 
       {/* Goal feasibility warnings */}
       {feasibilityWarnings.map((w, i) => (

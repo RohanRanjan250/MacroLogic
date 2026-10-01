@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 // ——— Types ———
 
@@ -25,6 +25,7 @@ export interface Profile {
   lastWeightPromptDate?: string; // for 2-day weight popup
   waterRetentionPauseUntil?: number; // timestamp in MS
   katchMcardleActive?: boolean;
+  firstWeekLockout?: boolean;
 }
 
 export interface FoodEntry {

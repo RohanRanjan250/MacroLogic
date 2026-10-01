@@ -1,17 +1,23 @@
+import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TextInput, Alert,
-  TouchableOpacity, Share,
+  Alert,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
-import { useStore, FrequentFood } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
-import { estimateFromPhoto, autofillMicronutrients } from '../../src/lib/gemini';
-import { generateSeedData } from '../../src/lib/seedData';
 import { evaluateEpoch } from '../../src/lib/brain';
-import { router } from 'expo-router';
+import { autofillMicronutrients, estimateFromPhoto } from '../../src/lib/gemini';
+import { generateSeedData } from '../../src/lib/seedData';
+import { FrequentFood, useStore } from '../../src/store';
+import { BorderRadius, Colors, FontSize, Spacing } from '../../src/theme';
 
 const EMOJI_OPTIONS = ['🥛', '🍌', '🥣', '🫓', '🥤', '🍳', '🍗', '🥜', '🍚', '🥦', '🧀', '🍞', '🥩', '🐟', '🥑', '💊', '🪄', '⚡️'];
 
@@ -62,7 +68,7 @@ export default function SettingsScreen() {
   const [foodCalcium, setFoodCalcium] = useState('');
   const [foodSodium, setFoodSodium] = useState('');
   const [microLoading, setMicroLoading] = useState(false);
-  
+
   const [isSupplement, setIsSupplement] = useState(false);
   const [extraMicros, setExtraMicros] = useState<Record<string, string>>({});
 
@@ -87,6 +93,14 @@ export default function SettingsScreen() {
       setFoodIron(result.iron > 0 ? result.iron.toString() : '');
       setFoodCalcium(result.calcium > 0 ? result.calcium.toString() : '');
       setFoodSodium(result.sodium > 0 ? result.sodium.toString() : '');
+
+      const extras: Record<string, string> = {};
+      for (const m of EXTRA_MICROS) {
+        const val = (result as any)[m.key];
+        if (val && val > 0) extras[m.key] = val.toString();
+      }
+      setExtraMicros(prev => ({ ...prev, ...extras }));
+
       Alert.alert('✅ Autofilled', 'Micronutrients estimated by AI. Review and adjust if needed.');
     } catch {
       Alert.alert('Error', 'Failed to autofill.');
@@ -98,7 +112,7 @@ export default function SettingsScreen() {
     if (!foodName.trim()) { Alert.alert('Name required'); return; }
     if (!isSupplement && (!foodCalPer || !foodProtPer)) { Alert.alert('Calories & Protein are mandatory'); return; }
     const qty = parseFloat(foodDefaultQty) || 1;
-    
+
     // Supplement skip macros
     const c = isSupplement ? 0 : parseFloat(foodCalPer) || 0;
     const p = isSupplement ? 0 : parseFloat(foodProtPer) || 0;
@@ -122,7 +136,7 @@ export default function SettingsScreen() {
       calciumPer: foodCalcium ? (parseFloat(foodCalcium) || 0) / qty : undefined,
       sodiumPer: foodSodium ? (parseFloat(foodSodium) || 0) / qty : undefined,
     };
-    
+
     for (const m of EXTRA_MICROS) {
       const sv = extraMicros[m.key];
       if (sv) {
@@ -193,7 +207,7 @@ export default function SettingsScreen() {
       for (const log of seed.dailyLogs) await addDailyLog(log);
       for (const w of seed.workoutLogs) await addWorkoutLog(w);
       await updateFrequentFoods(seed.frequentFoods);
-      
+
       // Pre-evaluate past epochs to populate epochSnapshots for Deep Recovery testing
       for (let i = 0; i < 4; i++) {
         const subDLog = seed.dailyLogs.slice(0, seed.dailyLogs.length - 84 + (i + 1) * 21);
@@ -304,7 +318,7 @@ export default function SettingsScreen() {
         ) : (
           <View style={styles.addFoodForm}>
             <Text style={styles.formTitle}>New Food</Text>
-            
+
             <View style={styles.unitRow}>
               <TouchableOpacity style={[styles.unitBtn, !isSupplement && styles.unitBtnActive]} onPress={() => setIsSupplement(false)}>
                 <Text style={[styles.unitBtnText, !isSupplement && styles.unitBtnTextActive]}>🍔 Food</Text>
@@ -321,7 +335,14 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            {renderInput('Name *', foodName, setFoodName, '', 'default')}
+            {renderInput('Name *', foodName, (t) => {
+              setFoodName(t);
+              if (isSupplement && t.toLowerCase().includes('creatine')) {
+                setFoodDefaultQty('5');
+                setFoodUnit('g');
+                setFoodEmoji('💊');
+              }
+            }, '', 'default')}
             <Text style={styles.inputLabel}>Unit</Text>
             <View style={styles.unitRow}>
               {(['g', 'ml', 'unit', 'scoop'] as const).map(u => (
@@ -331,7 +352,7 @@ export default function SettingsScreen() {
               ))}
             </View>
             {renderInput(`Default Qty (${foodUnit})`, foodDefaultQty, setFoodDefaultQty)}
-            
+
             {!isSupplement && (
               <>
                 <Text style={[styles.inputLabel, { marginTop: 4, marginBottom: 0, color: Colors.textMuted }]}>
@@ -360,7 +381,7 @@ export default function SettingsScreen() {
                 {renderMicroInput('Iron', foodIron, setFoodIron, 'mg')}
                 {renderMicroInput('Calcium', foodCalcium, setFoodCalcium, 'mg')}
                 {renderMicroInput('Sodium', foodSodium, setFoodSodium, 'mg')}
-                
+
                 {/* Advanced Array (Only for Supplements) */}
                 {isSupplement && (
                   <View style={{ marginTop: Spacing.sm, gap: 8 }}>
