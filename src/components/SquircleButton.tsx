@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   TouchableOpacity,
   Text,
@@ -8,7 +8,8 @@ import {
   TextStyle,
   ActivityIndicator,
 } from 'react-native';
-import { Colors, BorderRadius, Spacing, FontSize } from '../theme';
+import { BorderRadius, Spacing, FontSize, ColorPalette } from '../theme';
+import { useThemeColors } from '../themeContext';
 
 interface Props {
   title: string;
@@ -26,6 +27,8 @@ export default function SquircleButton({
   title, onPress, variant = 'primary', size = 'md',
   disabled, loading, style, textStyle, icon,
 }: Props) {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const scale = useRef(new Animated.Value(1)).current;
 
   const onPressIn = () => {
@@ -43,7 +46,7 @@ export default function SquircleButton({
     ghost: 'transparent',
   }[variant];
 
-  const txtColor = variant === 'ghost' ? Colors.accent : '#FFFFFF';
+  const txtColor = variant === 'ghost' ? Colors.accent : variant === 'secondary' ? Colors.text : '#FFFFFF';
   const borderStyle = variant === 'ghost' ? { borderWidth: 1, borderColor: Colors.accent } : {};
 
   const padV = { sm: 10, md: 14, lg: 18 }[size];
@@ -67,7 +70,7 @@ export default function SquircleButton({
         ]}
       >
         {loading ? (
-          <ActivityIndicator color="#fff" size="small" />
+          <ActivityIndicator color={variant === 'ghost' ? Colors.accent : '#fff'} size="small" />
         ) : (
           <>
             {icon}
@@ -79,7 +82,7 @@ export default function SquircleButton({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   btn: {
     borderRadius: BorderRadius.lg,
     alignItems: 'center',

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import GlassCard from '../../src/components/GlassCard';
@@ -8,11 +8,14 @@ import SvgRing from '../../src/components/SvgRing';
 import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, calculateDynamicSurplus } from '../../src/lib/brain';
 import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend } from '../../src/lib/expenditure';
 import { useStore } from '../../src/store';
-import { BorderRadius, Colors, FontSize, Spacing } from '../../src/theme';
+import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
+import { useThemeColors } from '../../src/themeContext';
 
 const SCREEN_W = Dimensions.get('window').width;
 
 export default function DashboardScreen() {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { profile, dailyLogs, workoutLogs, insights, epochSnapshots, addInsight, dismissInsight, setProfile, addEpochSnapshot, updateDailyLog } = useStore();
 
   const expenditure = useMemo(() => calcExpenditure(dailyLogs), [dailyLogs]);
@@ -194,18 +197,39 @@ export default function DashboardScreen() {
     setInputMuscle('');
   };
 
-  // 7-Day Activity Calendar
-  const last7Days = Array.from({ length: 7 }).map((_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    const ds = d.toISOString().split('T')[0];
-    const lg = dailyLogs.find(l => l.date === ds);
-    let status: 'tracked' | 'fasting' | 'untracked' = 'untracked';
-    if (lg) {
-      status = lg.calories > 300 ? 'tracked' : 'fasting';
-    }
-    return { date: ds, status, isToday: i === 6, label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()], dateNum: d.getDate() };
-  });
+  // Scrollable activity calendar — from the earliest log (or 90 days back if
+  // there's no history yet) through today, not just a fixed last-7-days window.
+  const calendarScrollRef = useRef<ScrollView>(null);
+  const calendarDays = useMemo(() => {
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const earliestLogDate = dailyLogs.length > 0 ? dailyLogs[0].date : null;
+    const todayDate = new Date();
+    const startDate = earliestLogDate ? new Date(earliestLogDate) : new Date(todayDate.getTime() - 90 * 86400000);
+    const totalDays = Math.max(1, Math.round((todayDate.getTime() - startDate.getTime()) / 86400000) + 1);
+
+    return Array.from({ length: totalDays }).map((_, i) => {
+      const d = new Date(startDate);
+      d.setDate(d.getDate() + i);
+      const ds = d.toISOString().split('T')[0];
+      const lg = dailyLogs.find(l => l.date === ds);
+
+      // green = hit the calorie target, yellow = within 200 kcal under it, red = otherwise (or not logged)
+      let status: 'green' | 'yellow' | 'red' = 'red';
+      if (lg && lg.calories > 0) {
+        if (lg.calories >= budget) status = 'green';
+        else if (lg.calories >= budget - 200) status = 'yellow';
+      }
+
+      return { date: ds, status, label: dayNames[d.getDay()], dateNum: d.getDate() };
+    });
+  }, [dailyLogs, budget]);
+
+  const statusColor = { green: Colors.success, yellow: Colors.warning, red: Colors.danger };
+
+  // Land on "today" (the right edge) on first render, without animating the jump.
+  useEffect(() => {
+    requestAnimationFrame(() => calendarScrollRef.current?.scrollToEnd({ animated: false }));
+  }, [calendarDays.length > 0]);
 
   const chartData = useMemo(() => {
     let days = 30;
@@ -230,32 +254,36 @@ export default function DashboardScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>
-        <Text style={styles.greetingTitle}>🍎 MacroLogic</Text>
+        <Text style={styles.greetingTitle}>🍎 AuraFit</Text>
         <View style={styles.streakBadge}>
           <Text style={styles.flameIconMini}>🎯 {calorieStreak} Days</Text>
         </View>
       </View>
 
       {/* ——— TOP DATE SCROLLER ——— */}
-      <View style={styles.calendarScroll}>
-        {last7Days.map((ds, i) => {
+      <ScrollView
+        ref={calendarScrollRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.calendarScroll}
+        contentContainerStyle={styles.calendarScrollContent}
+      >
+        {calendarDays.map((ds, i) => {
           const isActive = ds.date === selectedDate;
           return (
             <TouchableOpacity key={i} style={styles.calendarScrollerItem} onPress={() => setSelectedDate(ds.date)}>
               <Text style={styles.calendarDayText}>{ds.label}</Text>
               <View style={[
                 styles.calendarCircleIcon,
+                { borderColor: statusColor[ds.status] },
                 isActive && styles.calendarCircleToday,
-                !isActive && ds.status === 'tracked' && { borderColor: Colors.success },
-                !isActive && ds.status === 'fasting' && { borderColor: Colors.warning },
-                !isActive && ds.status === 'untracked' && { borderColor: Colors.surfaceElevated }
               ]}>
                 <Text style={[styles.calendarNumText, isActive && styles.calendarNumToday]}>{ds.dateNum}</Text>
               </View>
             </TouchableOpacity>
           );
         })}
-      </View>
+      </ScrollView>
 
       {needsPassiveComp && (
         <GlassCard style={{ marginBottom: Spacing.lg, borderColor: needsMandatoryComp ? Colors.danger : Colors.accentSecondary, borderWidth: 1 }}>
@@ -286,7 +314,7 @@ export default function DashboardScreen() {
       )}
 
       {/* ——— CENTRAL RINGS (Horizontal Layout) ——— */}
-      <GlassCard style={styles.heroCard}>
+      <GlassCard glow style={styles.heroCard}>
         <View style={styles.heroTextCol}>
           <View style={styles.heroRowNumbers}>
             <Text style={styles.heroConsumed}>{consumed}</Text>
@@ -300,7 +328,7 @@ export default function DashboardScreen() {
             size={120}
             strokeWidth={14}
             color={consumed > budget ? Colors.danger : Colors.text}
-            bgColor="rgba(255,255,255,0.1)"
+            gradientColors={consumed > budget ? undefined : [Colors.accentLight, Colors.accentSecondary]}
           >
             <Text style={styles.heroRingIcon}>🔥</Text>
           </SvgRing>
@@ -472,7 +500,7 @@ export default function DashboardScreen() {
               labels: graphRange === '1W' ? chartData.dates : chartData.dates.filter((_, i) => i % Math.ceil(chartData.dates.length / 5) === 0),
               datasets: [
                 { data: chartData.smoothed, color: () => Colors.accent, strokeWidth: 3 },
-                { data: chartData.raw, color: () => 'rgba(255,255,255,0.15)', strokeWidth: 1 },
+                { data: chartData.raw, color: () => Colors.textMuted, strokeWidth: 1 },
               ],
             }}
             width={SCREEN_W - Spacing.lg * 2 - Spacing.lg * 2}
@@ -480,6 +508,7 @@ export default function DashboardScreen() {
             withDots={false}
             withInnerLines={false}
             withOuterLines={false}
+            withShadow={false}
             formatXLabel={() => graphRange === '1W' ? '' : '' /* Handled implicitly by missing labels */}
             withHorizontalLabels={true}
             withVerticalLabels={graphRange === '1W'}
@@ -492,7 +521,7 @@ export default function DashboardScreen() {
               decimalPlaces: 1,
               color: () => Colors.accent,
               labelColor: () => Colors.textMuted,
-              propsForBackgroundLines: { stroke: 'rgba(255,255,255,0.05)' },
+              propsForBackgroundLines: { stroke: Colors.border },
             }}
             bezier
             style={{ marginLeft: -16, marginTop: 16 }}
@@ -522,7 +551,7 @@ export default function DashboardScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
@@ -531,7 +560,8 @@ const styles = StyleSheet.create({
   flameIconMini: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
 
   // Date Scroller
-  calendarScroll: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.xl, paddingHorizontal: 4 },
+  calendarScroll: { marginBottom: Spacing.xl },
+  calendarScrollContent: { flexDirection: 'row', gap: 14, paddingHorizontal: 4 },
   calendarScrollerItem: { alignItems: 'center', gap: 8 },
   calendarDayText: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700' },
   calendarCircleIcon: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
@@ -545,14 +575,14 @@ const styles = StyleSheet.create({
   insightTop: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   insightIcon: { fontSize: 18, marginRight: 8 },
   insightTitle: { flex: 1, fontSize: FontSize.sm, fontWeight: '800' },
-  dismissBtn: { width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center' },
+  dismissBtn: { width: 24, height: 24, borderRadius: 12, backgroundColor: Colors.cardFill, alignItems: 'center', justifyContent: 'center' },
   dismissText: { color: Colors.textMuted, fontSize: 11, fontWeight: '700' },
   insightBody: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 20 },
 
   statRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm },
 
   cardTitle: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.md },
-  infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+  infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' },
   infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
   infoBubble: { backgroundColor: 'rgba(168,85,247,0.1)', padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: 'rgba(168,85,247,0.3)' },
   infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
@@ -582,9 +612,9 @@ const styles = StyleSheet.create({
   graphStatStr: { fontSize: 28, fontWeight: '800', color: Colors.text, marginTop: 2 },
   graphDateStr: { fontSize: 13, color: Colors.textSecondary, fontWeight: '600', marginTop: 4 },
 
-  segmentedControl: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 8, padding: 4 },
+  segmentedControl: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, backgroundColor: Colors.surface, borderRadius: 8, padding: 4 },
   segmentBtn: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 6 },
-  segmentBtnActive: { backgroundColor: 'rgba(255,255,255,0.1)' },
+  segmentBtnActive: { backgroundColor: Colors.surfaceElevated },
   segmentText: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700' },
   segmentTextActive: { color: Colors.text, fontWeight: '800' },
 

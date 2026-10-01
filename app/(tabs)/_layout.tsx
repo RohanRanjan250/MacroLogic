@@ -1,23 +1,81 @@
-import { Tabs } from 'expo-router';
-import { Colors } from '../../src/theme';
-import { Text } from 'react-native';
+import { Tabs, router } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BorderRadius, Gradients, ColorPalette } from '../../src/theme';
+import { useThemeColors } from '../../src/themeContext';
+import { Text, View, TouchableOpacity } from 'react-native';
+import * as Haptics from 'expo-haptics';
+
+function PlusTabButton({ Colors }: { Colors: ColorPalette }) {
+  // Floats slightly above the bar so it reads as an action button, not just another tab.
+  return (
+    <View style={{ flex: 1, alignItems: 'center' }}>
+      <TouchableOpacity
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          router.push('/quick-add');
+        }}
+        activeOpacity={0.85}
+      >
+        <LinearGradient
+          colors={Gradients.accent}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            width: 52, height: 52, borderRadius: 26, marginTop: -22,
+            alignItems: 'center', justifyContent: 'center',
+            shadowColor: Colors.accent, shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.5, shadowRadius: 12, elevation: 8,
+            borderWidth: 3, borderColor: Colors.bg,
+          }}
+        >
+          <Text style={{ fontSize: 26, color: '#fff', fontWeight: '700', marginTop: -2 }}>+</Text>
+        </LinearGradient>
+      </TouchableOpacity>
+    </View>
+  );
+}
 
 function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
-  return <Text style={{ fontSize: 22, opacity: focused ? 1 : 0.5 }}>{emoji}</Text>;
+  if (focused) {
+    return (
+      <LinearGradient
+        colors={Gradients.accent}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{ width: 46, height: 32, borderRadius: BorderRadius.full, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Text style={{ fontSize: 18 }}>{emoji}</Text>
+      </LinearGradient>
+    );
+  }
+  return (
+    <View style={{ width: 46, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 20, opacity: 0.45 }}>{emoji}</Text>
+    </View>
+  );
 }
 
 export default function TabLayout() {
+  const Colors = useThemeColors();
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
+          backgroundColor: Colors.glass,
           borderTopWidth: 1,
+          borderTopColor: Colors.cardBorder,
+          borderTopLeftRadius: BorderRadius.xl,
+          borderTopRightRadius: BorderRadius.xl,
           height: 85,
           paddingBottom: 28,
-          paddingTop: 8,
+          paddingTop: 10,
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: -6 },
+          shadowOpacity: 0.15,
+          shadowRadius: 20,
+          elevation: 12,
         },
         tabBarActiveTintColor: Colors.accent,
         tabBarInactiveTintColor: Colors.textMuted,
@@ -25,6 +83,7 @@ export default function TabLayout() {
           fontSize: 11,
           fontWeight: '700',
           letterSpacing: 0.5,
+          marginTop: 4,
         },
       }}
     >
@@ -40,6 +99,24 @@ export default function TabLayout() {
         options={{
           title: 'Log',
           tabBarIcon: ({ focused }) => <TabIcon emoji="🍽️" focused={focused} />,
+        }}
+      />
+      {/* Dead-center of the 5 tabs on purpose — it's the one meant to grab the eye. */}
+      <Tabs.Screen
+        name="quick"
+        options={{
+          title: '',
+          tabBarButton: () => <PlusTabButton Colors={Colors} />,
+        }}
+        listeners={{
+          tabPress: (e) => {
+            // Always open the quick-add modal instead of actually switching
+            // tabs — tapping it should feel like a shortcut, not navigation,
+            // and closing it should return you to whatever tab you were on.
+            e.preventDefault();
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            router.push('/quick-add');
+          },
         }}
       />
       <Tabs.Screen

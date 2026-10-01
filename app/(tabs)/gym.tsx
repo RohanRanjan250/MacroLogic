@@ -3,19 +3,22 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
   Alert, Modal, Dimensions, Vibration,
 } from 'react-native';
-import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
+import { Spacing, FontSize, BorderRadius, Gradients, ColorPalette } from '../../src/theme';
+import { useThemeColors } from '../../src/themeContext';
 import { useStore, WorkoutLog, ExerciseLog, WorkoutSet } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import { getExercisesByCategory, getExercisesByMuscle, Exercise } from '../../src/lib/exercises';
 import { getGymStreak } from '../../src/lib/expenditure';
-import { BarChart } from 'react-native-chart-kit';
+import { LinearGradient } from 'expo-linear-gradient';
 
 const SCREEN_W = Dimensions.get('window').width;
 
 type PPLType = 'push' | 'pull' | 'legs';
 
 export default function GymScreen() {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { workoutLogs, addWorkoutLog, dailyLogs, updateDailyLog } = useStore();
   const gymStreak = useMemo(() => getGymStreak(workoutLogs), [workoutLogs]);
   const [pplType, setPplType] = useState<PPLType>('push');
@@ -469,19 +472,33 @@ export default function GymScreen() {
               </View>
             )}
 
-            <BarChart
-              data={{ labels: volumeData.labels, datasets: [{ data: volumeData.volumes }] }}
-              width={SCREEN_W - Spacing.lg * 4}
-              height={180}
-              yAxisSuffix="" yAxisLabel=""
-              chartConfig={{
-                backgroundColor: 'transparent', backgroundGradientFrom: 'transparent', backgroundGradientTo: 'transparent',
-                decimalPlaces: 0, color: () => Colors.accent, labelColor: () => Colors.textMuted,
-                barPercentage: 0.6, propsForBackgroundLines: { stroke: Colors.border },
-              }}
-              style={{ marginLeft: -16, marginTop: 8 }}
-              showValuesOnTopOfBars fromZero
-            />
+            {/* Horizontal bar list instead of an axis-based chart — one session
+                per row, bar length = volume, number printed right where you're
+                already looking. No axis gridlines to decode, nothing to overlap. */}
+            <View style={{ gap: 10, marginTop: 4 }}>
+              {volumeData.labels.map((label, i) => {
+                const vol = volumeData.volumes[i];
+                const max = Math.max(...volumeData.volumes, 1);
+                const pct = Math.max((vol / max) * 100, 6);
+                const isLatest = i === volumeData.labels.length - 1;
+                const formatted = vol >= 1000 ? `${(vol / 1000).toFixed(1)}k` : String(Math.round(vol));
+                return (
+                  <View key={`${label}_${i}`} style={styles.volRow}>
+                    <Text style={styles.volRowDate}>{label}</Text>
+                    <View style={styles.volBarTrack}>
+                      <LinearGradient
+                        colors={isLatest ? Gradients.accent : [Colors.surfaceElevated, Colors.surfaceElevated]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={[styles.volBarFill, { width: `${pct}%` }]}
+                      />
+                    </View>
+                    <Text style={[styles.volRowValue, isLatest && { color: Colors.accentLight }]}>{formatted}</Text>
+                  </View>
+                );
+              })}
+              <Text style={styles.volFootnote}>Each bar = total weight × reps for that session. Longer bar, more work done.</Text>
+            </View>
           </GlassCard>
         )}
 
@@ -660,7 +677,7 @@ export default function GymScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.lg },
@@ -675,13 +692,20 @@ const styles = StyleSheet.create({
   },
   pplTabActive: { backgroundColor: Colors.accentDim, borderColor: Colors.accent },
   pplTabText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
+
+  volRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  volRowDate: { width: 40, color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700' },
+  volBarTrack: { flex: 1, height: 14, borderRadius: BorderRadius.full, backgroundColor: Colors.cardFill, overflow: 'hidden' },
+  volBarFill: { height: '100%', borderRadius: BorderRadius.full },
+  volRowValue: { width: 44, textAlign: 'right', color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '800' },
+  volFootnote: { color: Colors.textMuted, fontSize: 11, marginTop: 4, lineHeight: 15 },
   pplTabTextActive: { color: Colors.accent },
   muscleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   muscleIcon: { fontSize: 32 },
   muscleTitle: { color: Colors.success, fontSize: FontSize.md, fontWeight: '800' },
   muscleDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: 2 },
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: Spacing.md },
-  infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+  infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' },
   infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
   infoBubble: { backgroundColor: 'rgba(168,85,247,0.1)', padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: 'rgba(168,85,247,0.3)' },
   infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
@@ -778,7 +802,7 @@ const styles = StyleSheet.create({
   timerValue: { color: Colors.accent, fontSize: 72, fontWeight: '900', marginBottom: Spacing.lg },
 
   // Calendar Matching Reference
-  calendarOverlay: { flex: 1, backgroundColor: '#0B0D17', paddingTop: 60, paddingHorizontal: Spacing.lg }, // Very dark blue/black background matching the image
+  calendarOverlay: { flex: 1, backgroundColor: Colors.bg, paddingTop: 60, paddingHorizontal: Spacing.lg },
   calTopHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
   calBackBtn: { padding: 4 },
   calBackIcon: { color: Colors.text, fontSize: 24, fontWeight: '700' },
@@ -787,7 +811,7 @@ const styles = StyleSheet.create({
   calBigStreak: { color: Colors.text, fontSize: 56, fontWeight: '900', lineHeight: 64 },
   calBigSub: { color: Colors.text, fontSize: FontSize.lg, fontWeight: '800' },
   
-  calWrapperCard: { padding: Spacing.xl, borderRadius: 24, backgroundColor: '#131522' }, // Card bg isolated
+  calWrapperCard: { padding: Spacing.xl, borderRadius: 24, backgroundColor: Colors.surface },
   calMonthHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
   calMonthLabel: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800' },
   calMonthArrows: { flexDirection: 'row', gap: Spacing.lg },
@@ -798,11 +822,11 @@ const styles = StyleSheet.create({
 
   calGridRow: { flexDirection: 'row', height: 40, alignItems: 'center' },
   calDaySlot: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
-  calSlotConnected: { backgroundColor: 'rgba(255,255,255,0.05)' },
+  calSlotConnected: { backgroundColor: Colors.surfaceElevated },
   calSlotRoundLeft: { borderTopLeftRadius: 20, borderBottomLeftRadius: 20 },
   calSlotRoundRight: { borderTopRightRadius: 20, borderBottomRightRadius: 20 },
 
-  calContentNotInStreak: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  calContentNotInStreak: { width: 34, height: 34, borderRadius: 17, backgroundColor: Colors.surfaceLight, alignItems: 'center', justifyContent: 'center' },
   calDayNum: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '600' },
   
   calContentInStreak: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },

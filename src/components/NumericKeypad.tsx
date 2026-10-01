@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Colors, Spacing, FontSize, BorderRadius } from '../theme';
+import { Spacing, FontSize, BorderRadius, ColorPalette } from '../theme';
+import { useThemeColors } from '../themeContext';
 
 interface Props {
   onPress: (digit: string) => void;
@@ -9,9 +10,12 @@ interface Props {
 }
 
 export default function NumericKeypad({ onPress, onDelete, onClear }: Props) {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
+
   const renderKey = (label: string, value: string = label, isAction = false) => (
-    <TouchableOpacity 
-      style={[styles.key, isAction && styles.keyAction]} 
+    <TouchableOpacity
+      style={[styles.key, isAction && styles.keyAction]}
       onPress={() => {
         if (value === 'del') onDelete();
         else if (value === 'clear') onClear();
@@ -48,7 +52,7 @@ export default function NumericKeypad({ onPress, onDelete, onClear }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: {
     padding: Spacing.md,
     backgroundColor: Colors.surfaceElevated,
@@ -70,10 +74,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(168,85,247,0.15)',
+    borderColor: Colors.borderLight,
   },
   keyAction: {
-    backgroundColor: 'rgba(168,85,247,0.1)',
+    backgroundColor: Colors.accentDim,
   },
   keyText: {
     color: Colors.text,

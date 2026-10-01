@@ -1,5 +1,27 @@
-const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
-const API_KEY = 'REDACTED-ROTATED-KEY';
+// gemini-2.0-flash was retired by Google (404s now); gemini-3.8-flash is its
+// replacement. The key itself must come from .env (EXPO_PUBLIC_GEMINI_API_KEY)
+// — the previous hardcoded key got flagged as leaked and permanently revoked
+// by Google, which is exactly what happens to API keys shipped in client
+// source. Get a fresh key at https://aistudio.google.com/apikey.
+const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent';
+const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
+const isGeminiConfigured = Boolean(API_KEY);
+if (!isGeminiConfigured) {
+  console.warn('[Gemini] EXPO_PUBLIC_GEMINI_API_KEY is not set — AI food logging will silently use the crude keyword-matching fallback until a key is added to .env.');
+}
+
+// gemini-3.8-flash "thinks" before answering by default, which both burns
+// through maxOutputTokens on reasoning (risking truncated JSON) and slows
+// every call down for no benefit on a plain extraction task — disable it.
+const FAST_EXTRACTION_CONFIG = { thinkingConfig: { thinkingBudget: 0 } };
+
+/** The model sometimes splits its answer across multiple `parts` — reading
+ *  only parts[0] silently truncates valid JSON mid-object. */
+function extractText(data: any): string {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts.map((p: any) => p?.text || '').join('');
+}
 
 export interface MacroResult {
   calories: number;
@@ -37,6 +59,7 @@ If a value is not on the label, use 0. Read the label carefully.`;
 
 export async function estimateMacros(foodDescription: string): Promise<MacroResult> {
   console.log('[Gemini] Estimating macros for:', foodDescription);
+  if (!isGeminiConfigured) return mockEstimate(foodDescription);
   try {
     const body = {
       contents: [{
@@ -45,6 +68,7 @@ export async function estimateMacros(foodDescription: string): Promise<MacroResu
       generationConfig: {
         temperature: 0.1,
         maxOutputTokens: 512,
+        ...FAST_EXTRACTION_CONFIG,
       },
     };
     console.log('[Gemini] Request URL:', `${GEMINI_ENDPOINT}?key=${API_KEY.substring(0, 10)}...`);
@@ -65,7 +89,7 @@ export async function estimateMacros(foodDescription: string): Promise<MacroResu
 
     const data = await response.json();
     console.log('[Gemini] Response data:', JSON.stringify(data).substring(0, 200));
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const text = extractText(data);
     console.log('[Gemini] Raw text:', text);
     return parseResult(text, foodDescription);
   } catch (e) {
@@ -76,6 +100,7 @@ export async function estimateMacros(foodDescription: string): Promise<MacroResu
 
 export async function estimateFromPhoto(base64Image: string): Promise<MacroResult> {
   console.log('[Gemini] Scanning photo, base64 length:', base64Image.length);
+  if (!isGeminiConfigured) return { calories: 0, protein: 0, carbs: 0, fat: 0, description: 'AI not configured — add EXPO_PUBLIC_GEMINI_API_KEY' };
   try {
     const body = {
       contents: [{
@@ -92,6 +117,7 @@ export async function estimateFromPhoto(base64Image: string): Promise<MacroResul
       generationConfig: {
         temperature: 0.1,
         maxOutputTokens: 512,
+        ...FAST_EXTRACTION_CONFIG,
       },
     };
 
@@ -110,7 +136,7 @@ export async function estimateFromPhoto(base64Image: string): Promise<MacroResul
     }
 
     const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const text = extractText(data);
     console.log('[Gemini Photo] Raw text:', text);
     return parseResult(text, 'Nutrition Label');
   } catch (e) {
@@ -235,11 +261,12 @@ export async function autofillMicronutrients(
 ): Promise<MicroResult> {
   const desc = `${foodName} (${macros.qty}${macros.unit}) — ${macros.calories}kcal, ${macros.protein}g protein, ${macros.carbs}g carbs, ${macros.fat}g fat`;
   console.log('[Gemini Micro] Autofilling for:', desc);
+  if (!isGeminiConfigured) return fallbackMicros(foodName);
 
   try {
     const body = {
       contents: [{ parts: [{ text: MICRO_PROMPT + desc }] }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 512 },
+      generationConfig: { temperature: 0.1, maxOutputTokens: 512, ...FAST_EXTRACTION_CONFIG },
     };
 
     const response = await fetch(`${GEMINI_ENDPOINT}?key=${API_KEY}`, {
@@ -254,7 +281,7 @@ export async function autofillMicronutrients(
     }
 
     const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const text = extractText(data);
     const cleaned = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
     const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
 

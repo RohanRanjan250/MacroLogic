@@ -3,7 +3,8 @@ import {
   View, Text, StyleSheet, ScrollView, TextInput,
   TouchableOpacity, Animated, Dimensions, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
-import { Colors, Spacing, FontSize, BorderRadius } from '../src/theme';
+import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
+import { useThemeColors } from '../src/themeContext';
 import { useStore, Profile } from '../src/store';
 import { calculateDynamicSurplus } from '../src/lib/brain';
 import SquircleButton from '../src/components/SquircleButton';
@@ -24,6 +25,8 @@ const ACTIVITY_OPTIONS: { value: Intensity; label: string; desc: string; icon: s
 ];
 
 export default function OnboardingScreen() {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { setProfile } = useStore();
   const [step, setStep] = useState(0);
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -432,7 +435,7 @@ export default function OnboardingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   header: { paddingTop: 60, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md },
   progressRow: { flexDirection: 'row', gap: 6, marginBottom: Spacing.sm },

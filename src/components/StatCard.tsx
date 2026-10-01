@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
-import { Colors, FontSize, Spacing, BorderRadius } from '../theme';
+import { FontSize, Spacing, ColorPalette } from '../theme';
+import { useThemeColors } from '../themeContext';
 import GlassCard from './GlassCard';
 
 interface Props {
@@ -13,7 +14,11 @@ interface Props {
   glow?: boolean;
 }
 
-export default function StatCard({ label, value, unit, color = Colors.accent, icon, style, glow }: Props) {
+export default function StatCard({ label, value, unit, color, icon, style, glow }: Props) {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
+  const valueColor = color || Colors.accent;
+
   return (
     <GlassCard style={[styles.card, style]} glow={glow}>
       <View style={styles.row}>
@@ -21,14 +26,14 @@ export default function StatCard({ label, value, unit, color = Colors.accent, ic
         <Text style={styles.label}>{label}</Text>
       </View>
       <View style={styles.valueRow}>
-        <Text style={[styles.value, { color }]}>{value}</Text>
+        <Text style={[styles.value, { color: valueColor }]}>{value}</Text>
         {unit && <Text style={styles.unit}>{unit}</Text>}
       </View>
     </GlassCard>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   card: {
     flex: 1,
     minWidth: 140,

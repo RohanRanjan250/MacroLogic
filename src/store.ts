@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 // ——— Types ———
 
 export interface Profile {
+  name?: string;
   height: number;
   weight: number;
   age: number;
@@ -216,6 +217,14 @@ interface StoreContextValue {
   dismissInsight: (id: string) => Promise<void>;
   addEpochSnapshot: (e: EpochSnapshot) => Promise<void>;
   clearAll: () => Promise<void>;
+  /** Overwrites local state + AsyncStorage from a pulled remote snapshot (used on first sign-in on a new device). */
+  hydrateFromRemote: (snapshot: {
+    profile: Profile | null;
+    dailyLogs: DailyLog[];
+    workoutLogs: WorkoutLog[];
+    frequentFoods: FrequentFood[];
+    epochSnapshots: EpochSnapshot[];
+  }) => Promise<void>;
 }
 
 const KEYS = {
@@ -387,12 +396,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     await AsyncStorage.multiRemove(Object.values(KEYS));
   }, []);
 
+  const hydrateFromRemote = useCallback(async (snapshot: {
+    profile: Profile | null;
+    dailyLogs: DailyLog[];
+    workoutLogs: WorkoutLog[];
+    frequentFoods: FrequentFood[];
+    epochSnapshots: EpochSnapshot[];
+  }) => {
+    if (snapshot.profile) {
+      setProfileState(snapshot.profile);
+      await AsyncStorage.setItem(KEYS.profile, JSON.stringify(snapshot.profile));
+    }
+    const sortedDaily = [...snapshot.dailyLogs].sort((a, b) => a.date.localeCompare(b.date));
+    setDailyLogs(sortedDaily);
+    await AsyncStorage.setItem(KEYS.dailyLogs, JSON.stringify(sortedDaily));
+
+    const sortedWorkouts = [...snapshot.workoutLogs].sort((a, b) => a.date.localeCompare(b.date));
+    setWorkoutLogs(sortedWorkouts);
+    await AsyncStorage.setItem(KEYS.workoutLogs, JSON.stringify(sortedWorkouts));
+
+    setFrequentFoods(snapshot.frequentFoods);
+    await AsyncStorage.setItem(KEYS.frequentFoods, JSON.stringify(snapshot.frequentFoods));
+
+    const sortedEpochs = [...snapshot.epochSnapshots].sort((a, b) => a.startDate.localeCompare(b.startDate));
+    setEpochSnapshots(sortedEpochs);
+    await AsyncStorage.setItem(KEYS.epochs, JSON.stringify(sortedEpochs));
+  }, []);
+
   return React.createElement(StoreContext.Provider, {
     value: {
       profile, dailyLogs, workoutLogs, frequentFoods, insights, epochSnapshots, loaded,
       setProfile, addDailyLog, updateDailyLog, getDailyLog, getOrCreateDailyLog,
       addWorkoutLog, addFrequentFood, removeFrequentFood, updateFrequentFoods,
-      addInsight, dismissInsight, addEpochSnapshot, clearAll,
+      addInsight, dismissInsight, addEpochSnapshot, clearAll, hydrateFromRemote,
     },
   }, children);
 }

@@ -4,7 +4,8 @@ import {
   KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions, LayoutAnimation,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Colors, Spacing, FontSize, BorderRadius } from '../../src/theme';
+import { Spacing, FontSize, BorderRadius, Gradients, ColorPalette } from '../../src/theme';
+import { useThemeColors } from '../../src/themeContext';
 import { useStore, FoodEntry, DailyLog } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
@@ -12,6 +13,7 @@ import ProgressBar from '../../src/components/ProgressBar';
 import SmartTile from '../../src/components/SmartTile';
 import { estimateMacros } from '../../src/lib/gemini';
 import { LineChart } from 'react-native-chart-kit';
+import { LinearGradient } from 'expo-linear-gradient';
 
 const SCREEN_W = Dimensions.get('window').width;
 const WATER_STEP = 250;
@@ -52,6 +54,8 @@ const SECTIONS: { key: LogSection; label: string; icon: string }[] = [
 ];
 
 export default function LogScreen() {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const {
     profile, dailyLogs, getDailyLog, getOrCreateDailyLog, addDailyLog, updateDailyLog,
     frequentFoods, setProfile,
@@ -270,6 +274,7 @@ export default function LogScreen() {
         data={{ labels, datasets: [{ data, color: () => color, strokeWidth: 2 }] }}
         width={CHART_W} height={height}
         withDots={false} withInnerLines={false} withOuterLines={false}
+        withShadow={false}
         chartConfig={{ ...chartConfig, color: () => color }}
         bezier
         style={{ marginLeft: -16, marginTop: 4 }}
@@ -560,20 +565,30 @@ export default function LogScreen() {
 
         {/* ═══════ HORIZONTAL SECTION TABS ═══════ */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabScroller} contentContainerStyle={styles.tabScrollerContent}>
-          {SECTIONS.map(sec => (
-            <TouchableOpacity
-              key={sec.key}
-              style={[styles.tabBtn, activeSection === sec.key && styles.tabBtnActive]}
-              onPress={() => {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                Haptics.selectionAsync();
-                setActiveSection(sec.key);
-              }}
-            >
-              <Text style={styles.tabIcon}>{sec.icon}</Text>
-              <Text style={[styles.tabLabel, activeSection === sec.key && styles.tabLabelActive]}>{sec.label}</Text>
-            </TouchableOpacity>
-          ))}
+          {SECTIONS.map(sec => {
+            const isActive = activeSection === sec.key;
+            const onPress = () => {
+              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              Haptics.selectionAsync();
+              setActiveSection(sec.key);
+            };
+            if (isActive) {
+              return (
+                <TouchableOpacity key={sec.key} onPress={onPress}>
+                  <LinearGradient colors={Gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.tabPill}>
+                    <Text style={styles.tabIcon}>{sec.icon}</Text>
+                    <Text style={[styles.tabLabel, styles.tabLabelActive]}>{sec.label}</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              );
+            }
+            return (
+              <TouchableOpacity key={sec.key} style={styles.tabPill} onPress={onPress}>
+                <Text style={styles.tabIcon}>{sec.icon}</Text>
+                <Text style={styles.tabLabel}>{sec.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
 
         {/* Active section content */}
@@ -610,6 +625,8 @@ export default function LogScreen() {
 
 // ——— Vitamin Progress Bar (Neon Purple Fill) ———
 function VitaminBar({ name, value, unit, target }: { name: string; value: number; unit: string; target: number }) {
+  const Colors = useThemeColors();
+  const vitStyles = useMemo(() => makeVitStyles(Colors), [Colors]);
   const pct = Math.min(100, Math.round((value / target) * 100));
   // Replace typical green/red with Neon Purple fill effect.
   const color = Colors.accent;
@@ -658,7 +675,7 @@ function recalcTotals(entries: FoodEntry[]) {
   return result;
 }
 
-const vitStyles = StyleSheet.create({
+const makeVitStyles = (Colors: ColorPalette) => StyleSheet.create({
   row: { height: 44, justifyContent: 'center', marginBottom: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceLight, overflow: 'hidden' },
   barBg: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRightWidth: 1, borderRightColor: Colors.accent },
   content: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.md },
@@ -667,7 +684,7 @@ const vitStyles = StyleSheet.create({
   pctTag: { color: Colors.textMuted, fontSize: FontSize.xs },
 });
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
 
@@ -682,15 +699,14 @@ const styles = StyleSheet.create({
   // Section tabs
   tabScroller: { marginBottom: Spacing.lg },
   tabScrollerContent: { gap: 8 },
-  tabBtn: {
-    paddingVertical: 10, paddingHorizontal: 16, borderRadius: BorderRadius.lg,
-    backgroundColor: Colors.surface, borderWidth: 1.5, borderColor: Colors.border,
-    alignItems: 'center', minWidth: 65,
+  tabPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingVertical: 10, paddingHorizontal: 16, borderRadius: BorderRadius.full,
+    backgroundColor: Colors.cardFill, borderWidth: 1, borderColor: Colors.cardBorder,
   },
-  tabBtnActive: { borderColor: Colors.accent, backgroundColor: Colors.accentDim },
-  tabIcon: { fontSize: 18, marginBottom: 2 },
-  tabLabel: { color: Colors.textSecondary, fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
-  tabLabelActive: { color: Colors.accent },
+  tabIcon: { fontSize: 15 },
+  tabLabel: { color: Colors.textSecondary, fontSize: 12, fontWeight: '700' },
+  tabLabelActive: { color: '#fff' },
 
   budgetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
   budgetLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
-import { Colors, Spacing, FontSize, BorderRadius } from '../theme';
+import { Spacing, FontSize, BorderRadius, ColorPalette } from '../theme';
+import { useThemeColors } from '../themeContext';
 import { FrequentFood } from '../store';
 import * as Haptics from 'expo-haptics';
 
@@ -12,6 +13,9 @@ interface Props {
 }
 
 export default function SmartTile({ food, onQtyChange, checked, qty }: Props) {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
+
   const unitLabel = {
     g: 'gm',
     ml: 'ml',
@@ -75,7 +79,7 @@ export default function SmartTile({ food, onQtyChange, checked, qty }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   tile: {
     flex: 1,
     minWidth: '46%' as any,

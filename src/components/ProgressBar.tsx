@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
-import { Colors, BorderRadius, FontSize, Spacing } from '../theme';
+import { BorderRadius, FontSize, Spacing, ColorPalette } from '../theme';
+import { useThemeColors } from '../themeContext';
 
 interface Props {
   value: number; // 0-1 fraction
@@ -11,8 +12,11 @@ interface Props {
 }
 
 export default function ProgressBar({
-  value, label, color = Colors.accent, height = 10, showPercent,
+  value, label, color, height = 10, showPercent,
 }: Props) {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(Colors), [Colors]);
+  const fillColor = color || Colors.accent;
   const animWidth = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -37,7 +41,7 @@ export default function ProgressBar({
             styles.fill,
             {
               height,
-              backgroundColor: color,
+              backgroundColor: fillColor,
               width: animWidth.interpolate({
                 inputRange: [0, 1],
                 outputRange: ['0%', '100%'],
@@ -50,7 +54,7 @@ export default function ProgressBar({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { marginBottom: Spacing.sm },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
   label: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '600' },

@@ -1,13 +1,15 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Animated, StyleSheet, Easing } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
-import { Colors } from '../theme';
+import React, { useEffect, useId, useRef } from 'react';
+import { View, Animated, Easing } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import { useThemeColors } from '../themeContext';
 
 interface SvgRingProps {
   progress: number; // 0 to 1
   size: number;
   strokeWidth: number;
   color: string;
+  /** Optional [start, end] gradient stops — stroke blends between them instead of a flat fill. */
+  gradientColors?: readonly [string, string] | [string, string];
   bgColor?: string;
   children?: React.ReactNode;
 }
@@ -19,11 +21,15 @@ export default function SvgRing({
   size,
   strokeWidth,
   color,
-  bgColor = Colors.border,
+  gradientColors,
+  bgColor,
   children,
 }: SvgRingProps) {
+  const Colors = useThemeColors();
+  const resolvedBg = bgColor ?? Colors.border;
   const radius = (size - strokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
+  const gradientId = useId();
 
   const animatedProgress = useRef(new Animated.Value(0)).current;
 
@@ -41,11 +47,21 @@ export default function SvgRing({
     outputRange: [circumference, 0],
   });
 
+  const stroke = gradientColors ? `url(#${gradientId})` : color;
+
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={size} height={size} style={{ position: 'absolute' }}>
+        {gradientColors && (
+          <Defs>
+            <LinearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor={gradientColors[0]} />
+              <Stop offset="100%" stopColor={gradientColors[1]} />
+            </LinearGradient>
+          </Defs>
+        )}
         <Circle
-          stroke={bgColor}
+          stroke={resolvedBg}
           fill="none"
           cx={size / 2}
           cy={size / 2}
@@ -53,7 +69,7 @@ export default function SvgRing({
           strokeWidth={strokeWidth}
         />
         <AnimatedCircle
-          stroke={color}
+          stroke={stroke}
           fill="none"
           cx={size / 2}
           cy={size / 2}

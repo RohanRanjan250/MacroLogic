@@ -2,27 +2,35 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { StoreProvider, useStore } from '../src/store';
-import { Colors } from '../src/theme';
+import { AuthProvider, useAuth } from '../src/auth';
+import { ThemeProvider, useTheme } from '../src/themeContext';
+import SyncManager from '../src/components/SyncManager';
 import { View, ActivityIndicator } from 'react-native';
 
 function RootNavigation() {
   const { profile, loaded } = useStore();
+  const { session, skipped, loading: authLoading } = useAuth();
+  const { colors: Colors, mode } = useTheme();
   const router = useRouter();
   const segments = useSegments();
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || authLoading) return;
 
     const isOnboarding = segments[0] === 'onboarding';
+    const isSignIn = segments[0] === 'sign-in';
+    const signedInOrSkipped = !!session || skipped;
 
-    if (!profile?.onboardingComplete && !isOnboarding) {
-      router.replace('/onboarding');
-    } else if (profile?.onboardingComplete && isOnboarding) {
+    if (!signedInOrSkipped) {
+      if (!isSignIn) router.replace('/sign-in');
+    } else if (!profile?.onboardingComplete) {
+      if (!isOnboarding) router.replace('/onboarding');
+    } else if (isOnboarding || isSignIn) {
       router.replace('/(tabs)');
     }
-  }, [loaded, profile?.onboardingComplete, segments]);
+  }, [loaded, authLoading, session, skipped, profile?.onboardingComplete, segments]);
 
-  if (!loaded) {
+  if (!loaded || authLoading) {
     return (
       <View style={{ flex: 1, backgroundColor: Colors.bg, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator color={Colors.accent} size="large" />
@@ -32,7 +40,8 @@ function RootNavigation() {
 
   return (
     <>
-      <StatusBar style="light" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+      <SyncManager />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -40,8 +49,13 @@ function RootNavigation() {
           animation: 'slide_from_right',
         }}
       >
+        <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
         <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="quick-add" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="profile-detail" />
+        <Stack.Screen name="goal-editor" />
+        <Stack.Screen name="frequent-foods" />
       </Stack>
     </>
   );
@@ -49,8 +63,12 @@ function RootNavigation() {
 
 export default function RootLayout() {
   return (
-    <StoreProvider>
-      <RootNavigation />
-    </StoreProvider>
+    <ThemeProvider>
+      <StoreProvider>
+        <AuthProvider>
+          <RootNavigation />
+        </AuthProvider>
+      </StoreProvider>
+    </ThemeProvider>
   );
 }
