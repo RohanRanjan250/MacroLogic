@@ -46,7 +46,14 @@ export default function SquircleButton({
     ghost: 'transparent',
   }[variant];
 
-  const txtColor = variant === 'ghost' ? Colors.accent : variant === 'secondary' ? Colors.text : '#FFFFFF';
+  // 'primary' sits on Colors.accent, which is monochrome and flips between
+  // themes (near-black in light mode, near-white in dark mode) — a fixed
+  // white label works in light mode but goes invisible (white-on-white) in
+  // dark mode. Colors.bg is always that gradient's correct inverse.
+  const txtColor = variant === 'ghost' ? Colors.accent
+    : variant === 'secondary' ? Colors.text
+    : variant === 'primary' ? Colors.bg
+    : '#FFFFFF';
   const borderStyle = variant === 'ghost' ? { borderWidth: 1, borderColor: Colors.accent } : {};
 
   const padV = { sm: 10, md: 14, lg: 18 }[size];
@@ -70,7 +77,7 @@ export default function SquircleButton({
         ]}
       >
         {loading ? (
-          <ActivityIndicator color={variant === 'ghost' ? Colors.accent : '#fff'} size="small" />
+          <ActivityIndicator color={txtColor} size="small" />
         ) : (
           <>
             {icon}

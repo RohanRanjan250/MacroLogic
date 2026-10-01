@@ -4,8 +4,8 @@ import {
   KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions, LayoutAnimation,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Spacing, FontSize, BorderRadius, Gradients, ColorPalette } from '../../src/theme';
-import { useThemeColors } from '../../src/themeContext';
+import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
+import { useThemeColors, useGradients } from '../../src/themeContext';
 import { useStore, FoodEntry, DailyLog } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
@@ -55,6 +55,7 @@ const SECTIONS: { key: LogSection; label: string; icon: string }[] = [
 
 export default function LogScreen() {
   const Colors = useThemeColors();
+  const Gradients = useGradients();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const {
     profile, dailyLogs, getDailyLog, getOrCreateDailyLog, addDailyLog, updateDailyLog,
@@ -251,6 +252,15 @@ export default function LogScreen() {
     backgroundColor: 'transparent', backgroundGradientFrom: 'transparent', backgroundGradientTo: 'transparent',
     decimalPlaces: 0, color: () => Colors.accent, labelColor: () => Colors.textMuted,
     propsForBackgroundLines: { stroke: Colors.border },
+    // THE actual bug: chart-kit defaults backgroundGradientFrom/ToOpacity to
+    // 1.0 unless given explicitly — the 'transparent' color strings above
+    // were rendered at full opacity, and apparently aren't parsed as actually
+    // transparent, so the chart's base panel painted solid black regardless.
+    backgroundGradientFromOpacity: 0,
+    backgroundGradientToOpacity: 0,
+    // Also zero the area-under-curve fill (separate gradient, same issue).
+    fillShadowGradientOpacity: 0,
+    fillShadowGradientToOpacity: 0,
   };
 
   function RangeSelector({ value, onChange }: { value: TimeRange; onChange: (v: TimeRange) => void }) {
@@ -271,6 +281,11 @@ export default function LogScreen() {
     }
     return (
       <LineChart
+        // react-native-chart-kit doesn't reliably redraw when the data array's
+        // length changes (switching 1W/1M/3M goes 7 -> 30 -> 90 points) — it
+        // can keep showing the old layout. Keying on the length forces React
+        // to remount the chart fresh instead of trying to patch it in place.
+        key={`chart-${data.length}`}
         data={{ labels, datasets: [{ data, color: () => color, strokeWidth: 2 }] }}
         width={CHART_W} height={height}
         withDots={false} withInnerLines={false} withOuterLines={false}
@@ -294,10 +309,10 @@ export default function LogScreen() {
         </View>
         <ProgressBar value={todayLog.calories / budget} color={todayLog.calories > budget ? Colors.danger : Colors.accent} />
         <View style={styles.macroMini}>
-          <Text style={[styles.macroTag, { color: Colors.danger }]}>P: {todayLog.protein}g</Text>
-          <Text style={[styles.macroTag, { color: Colors.success }]}>C: {todayLog.carbs}g</Text>
-          <Text style={[styles.macroTag, { color: Colors.warning }]}>F: {todayLog.fat}g</Text>
-          {(todayLog.fiber || 0) > 0 && <Text style={[styles.macroTag, { color: Colors.textSecondary }]}>Fiber: {todayLog.fiber}g</Text>}
+          <Text style={[styles.macroTag, { color: Colors.danger }]}>P: {Math.round(todayLog.protein)}g</Text>
+          <Text style={[styles.macroTag, { color: Colors.success }]}>C: {Math.round(todayLog.carbs)}g</Text>
+          <Text style={[styles.macroTag, { color: Colors.warning }]}>F: {Math.round(todayLog.fat)}g</Text>
+          {(todayLog.fiber || 0) > 0 && <Text style={[styles.macroTag, { color: Colors.textSecondary }]}>Fiber: {Math.round(todayLog.fiber || 0)}g</Text>}
         </View>
       </GlassCard>
       {/* Water */}
@@ -486,8 +501,8 @@ export default function LogScreen() {
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total</Text>
             <Text style={[styles.totalValue, { color: Colors.accent }]}>{todayLog.calories} kcal</Text>
-            <Text style={[styles.totalValue, { color: Colors.danger }]}>P: {todayLog.protein}g</Text>
-            <Text style={[styles.totalValue, { color: Colors.success }]}>C: {todayLog.carbs}g</Text>
+            <Text style={[styles.totalValue, { color: Colors.danger }]}>P: {Math.round(todayLog.protein)}g</Text>
+            <Text style={[styles.totalValue, { color: Colors.success }]}>C: {Math.round(todayLog.carbs)}g</Text>
           </View>
         </GlassCard>
       ) : (
@@ -563,8 +578,8 @@ export default function LogScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ═══════ HORIZONTAL SECTION TABS ═══════ */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabScroller} contentContainerStyle={styles.tabScrollerContent}>
+        {/* ═══════ SECTION GRID — all 6 visible at once, no scrolling to discover them ═══════ */}
+        <View style={styles.tabGrid}>
           {SECTIONS.map(sec => {
             const isActive = activeSection === sec.key;
             const onPress = () => {
@@ -574,7 +589,7 @@ export default function LogScreen() {
             };
             if (isActive) {
               return (
-                <TouchableOpacity key={sec.key} onPress={onPress}>
+                <TouchableOpacity key={sec.key} style={styles.tabGridItem} onPress={onPress}>
                   <LinearGradient colors={Gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.tabPill}>
                     <Text style={styles.tabIcon}>{sec.icon}</Text>
                     <Text style={[styles.tabLabel, styles.tabLabelActive]}>{sec.label}</Text>
@@ -583,13 +598,15 @@ export default function LogScreen() {
               );
             }
             return (
-              <TouchableOpacity key={sec.key} style={styles.tabPill} onPress={onPress}>
-                <Text style={styles.tabIcon}>{sec.icon}</Text>
-                <Text style={styles.tabLabel}>{sec.label}</Text>
+              <TouchableOpacity key={sec.key} style={styles.tabGridItem} onPress={onPress}>
+                <View style={styles.tabPill}>
+                  <Text style={styles.tabIcon}>{sec.icon}</Text>
+                  <Text style={styles.tabLabel}>{sec.label}</Text>
+                </View>
               </TouchableOpacity>
             );
           })}
-        </ScrollView>
+        </View>
 
         {/* Active section content */}
         {sectionContent[activeSection]()}
@@ -632,7 +649,7 @@ function VitaminBar({ name, value, unit, target }: { name: string; value: number
   const color = Colors.accent;
   return (
     <View style={vitStyles.row}>
-      <View style={[vitStyles.barBg, { width: `${pct}%`, backgroundColor: 'rgba(168,85,247,0.15)' }]} />
+      <View style={[vitStyles.barBg, { width: `${pct}%`, backgroundColor: Colors.accentDim }]} />
       <View style={vitStyles.content}>
         <Text style={vitStyles.name}>{name}</Text>
         <Text style={[vitStyles.value, { color }]}>
@@ -696,17 +713,19 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   restDayBtnActive: { borderColor: Colors.warning, backgroundColor: Colors.warningDim },
   restDayText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },
 
-  // Section tabs
-  tabScroller: { marginBottom: Spacing.lg },
-  tabScrollerContent: { gap: 8 },
+  // Section grid — 3 columns x 2 rows, every option visible without scrolling
+  tabGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: Spacing.lg, rowGap: 8 },
+  tabGridItem: { width: '32%' },
   tabPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 10, paddingHorizontal: 16, borderRadius: BorderRadius.full,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    paddingVertical: 10, paddingHorizontal: 8, borderRadius: BorderRadius.full,
     backgroundColor: Colors.cardFill, borderWidth: 1, borderColor: Colors.cardBorder,
   },
   tabIcon: { fontSize: 15 },
   tabLabel: { color: Colors.textSecondary, fontSize: 12, fontWeight: '700' },
-  tabLabelActive: { color: '#fff' },
+  // Colors.bg (not a fixed white) — the monochrome accent gradient flips
+  // light<->dark between themes, and bg is always its correct inverse.
+  tabLabelActive: { color: Colors.bg },
 
   budgetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
   budgetLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
@@ -739,7 +758,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   stepperIcon: { color: Colors.text, fontSize: 16, fontWeight: '700', marginTop: -2 },
   stepperIconAdd: { color: Colors.text, fontSize: 18, fontWeight: '700', marginTop: -2 },
   stepperValue: { width: 30, textAlign: 'center', color: Colors.text, fontSize: FontSize.md, fontWeight: '800' },
-  quickSyncRow: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: 'rgba(168,85,247,0.05)' },
+  quickSyncRow: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.surfaceLight },
   quickSyncDetails: { marginRight: Spacing.md },
   quickSyncItems: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '800', textTransform: 'uppercase' },
   quickSyncCals: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '900' },

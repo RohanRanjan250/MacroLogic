@@ -3,11 +3,12 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../src/auth';
-import { Spacing, FontSize, Gradients, ColorPalette } from '../src/theme';
-import { useThemeColors } from '../src/themeContext';
+import { Spacing, FontSize, ColorPalette } from '../src/theme';
+import { useThemeColors, useGradients } from '../src/themeContext';
 
 export default function SignInScreen() {
   const Colors = useThemeColors();
+  const Gradients = useGradients();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { signInWithGoogle, skipSignIn } = useAuth();
   const [loading, setLoading] = useState(false);

@@ -30,6 +30,8 @@ export interface ColorPalette {
   glassBorder: string;
 }
 
+// Monochrome — black/white/gray as the brand, color reserved for the
+// semantic success/danger/warning states only (no purple anywhere).
 export const darkColors: ColorPalette = {
   bg: '#000000',
   surface: '#0D0D0D',
@@ -39,11 +41,12 @@ export const darkColors: ColorPalette = {
   cardBorder: 'rgba(255, 255, 255, 0.08)',
   cardBorderTop: 'rgba(255, 255, 255, 0.12)',
 
-  accent: '#A855F7',
-  accentLight: '#C084FC',
-  accentDim: 'rgba(168, 85, 247, 0.12)',
-  accentGlow: 'rgba(168, 85, 247, 0.30)',
-  accentSecondary: '#6366F1',
+  // On black, the "accent" is light — near-white, so it actually stands out.
+  accent: '#F4F4F5',
+  accentLight: '#FFFFFF',
+  accentDim: 'rgba(244, 244, 245, 0.1)',
+  accentGlow: 'rgba(244, 244, 245, 0.25)',
+  accentSecondary: '#A1A1AA',
 
   success: '#22C55E',
   successDim: 'rgba(34, 197, 94, 0.12)',
@@ -56,32 +59,30 @@ export const darkColors: ColorPalette = {
   textSecondary: '#94A3B8',
   textMuted: '#64748B',
 
-  border: 'rgba(168, 85, 247, 0.1)',
-  borderLight: 'rgba(168, 85, 247, 0.15)',
+  border: 'rgba(255, 255, 255, 0.1)',
+  borderLight: 'rgba(255, 255, 255, 0.15)',
   glass: 'rgba(13, 13, 13, 0.85)',
-  glassBorder: 'rgba(168, 85, 247, 0.2)',
+  glassBorder: 'rgba(255, 255, 255, 0.18)',
 };
 
-// Clean white aesthetic — same purple/violet accent family (just deepened
-// slightly for contrast on white), soft neutral-gray surfaces and hairlines
-// instead of the dark theme's white-wash-on-black trick.
 export const lightColors: ColorPalette = {
-  // Page bg is a soft lavender-gray, NOT pure white — cards (cardFill, pure
+  // Page bg is a soft neutral gray, NOT pure white — cards (cardFill, pure
   // white) need something to visibly float above, or every card vanishes
-  // into the page with only an 8%-opacity hairline to notice it by.
-  bg: '#F3F1F9',
+  // into the page with only a hairline to notice it by.
+  bg: '#F4F4F5',
   surface: '#FFFFFF',
-  surfaceLight: '#ECE9F5',
-  surfaceElevated: '#E3DFF2',
+  surfaceLight: '#ECECEE',
+  surfaceElevated: '#E4E4E7',
   cardFill: '#FFFFFF',
-  cardBorder: 'rgba(20, 16, 32, 0.06)',
+  cardBorder: 'rgba(24, 24, 27, 0.07)',
   cardBorderTop: 'rgba(255, 255, 255, 0.8)',
 
-  accent: '#7C3AED',
-  accentLight: '#9333EA',
-  accentDim: 'rgba(124, 58, 237, 0.08)',
-  accentGlow: 'rgba(124, 58, 237, 0.25)',
-  accentSecondary: '#4F46E5',
+  // On white, the "accent" is dark — near-black, so it reads as the brand color.
+  accent: '#18181B',
+  accentLight: '#3F3F46',
+  accentDim: 'rgba(24, 24, 27, 0.06)',
+  accentGlow: 'rgba(24, 24, 27, 0.18)',
+  accentSecondary: '#52525B',
 
   success: '#16A34A',
   successDim: 'rgba(22, 163, 74, 0.08)',
@@ -90,14 +91,14 @@ export const lightColors: ColorPalette = {
   warning: '#D97706',
   warningDim: 'rgba(217, 119, 6, 0.08)',
 
-  text: '#15131C',
-  textSecondary: '#5B5569',
-  textMuted: '#9793A3',
+  text: '#18181B',
+  textSecondary: '#52525B',
+  textMuted: '#A1A1AA',
 
-  border: 'rgba(20, 16, 32, 0.08)',
-  borderLight: 'rgba(20, 16, 32, 0.1)',
+  border: 'rgba(24, 24, 27, 0.08)',
+  borderLight: 'rgba(24, 24, 27, 0.1)',
   glass: 'rgba(255, 255, 255, 0.92)',
-  glassBorder: 'rgba(124, 58, 237, 0.16)',
+  glassBorder: 'rgba(24, 24, 27, 0.14)',
 };
 
 export const Spacing = {
@@ -128,12 +129,26 @@ export const BorderRadius = {
 };
 
 // Gradient stops for expo-linear-gradient / react-native-svg's <LinearGradient>.
-// Self-contained saturated colors on their own surfaces (pills, rings, chart
-// bars, the profile banner) — these read fine against either bg, so they
-// don't need light/dark variants.
-export const Gradients = {
-  heroGlow: ['rgba(168, 85, 247, 0.35)', 'rgba(99, 102, 241, 0.08)', 'rgba(0, 0, 0, 0)'] as const,
-  cardSheen: ['rgba(168, 85, 247, 0.14)', 'rgba(99, 102, 241, 0.03)'] as const,
-  accent: ['#C084FC', '#A855F7', '#6366F1'] as const,
-  peacock: ['#0D9488', '#6366F1', '#A855F7'] as const,
+// Monochrome, so these DO need light/dark variants — a dark-gray-to-black
+// gradient (right for pills on a white page) would nearly vanish against a
+// black page, and vice versa. Access via useTheme().gradients.
+export interface GradientSet {
+  heroGlow: readonly [string, string, string];
+  cardSheen: readonly [string, string];
+  accent: readonly [string, string];
+  peacock: readonly [string, string];
+}
+
+export const darkGradients: GradientSet = {
+  heroGlow: ['rgba(244, 244, 245, 0.30)', 'rgba(161, 161, 170, 0.08)', 'rgba(0, 0, 0, 0)'],
+  cardSheen: ['rgba(244, 244, 245, 0.10)', 'rgba(161, 161, 170, 0.03)'],
+  accent: ['#FFFFFF', '#D4D4D8'],
+  peacock: ['#E4E4E7', '#A1A1AA'],
+};
+
+export const lightGradients: GradientSet = {
+  heroGlow: ['rgba(24, 24, 27, 0.18)', 'rgba(82, 82, 91, 0.06)', 'rgba(0, 0, 0, 0)'],
+  cardSheen: ['rgba(24, 24, 27, 0.08)', 'rgba(82, 82, 91, 0.02)'],
+  accent: ['#52525B', '#18181B'],
+  peacock: ['#3F3F46', '#18181B'],
 };

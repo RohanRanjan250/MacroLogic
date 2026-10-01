@@ -198,17 +198,21 @@ export function generateSeedData(days = 21): { dailyLogs: DailyLog[]; workoutLog
     const log: DailyLog = {
       date,
       weight: i % 2 === 0 ? weight : undefined,
-      calories: totals.cal,
-      protein: totals.p,
-      carbs: totals.c,
-      fat: totals.f,
-      fiber: totals.fiber,
-      vitaminA: totals.vitA,
-      vitaminC: totals.vitC,
+      // Round every summed total — individual FoodEntry macros carry 1-2
+      // decimals of portion-variance precision, and summing ~15 of them
+      // across a day accumulates floating-point noise (e.g. 282.00000000003)
+      // that otherwise shows up raw in the UI.
+      calories: Math.round(totals.cal),
+      protein: Math.round(totals.p),
+      carbs: Math.round(totals.c),
+      fat: Math.round(totals.f),
+      fiber: Math.round(totals.fiber),
+      vitaminA: Math.round(totals.vitA),
+      vitaminC: Math.round(totals.vitC),
       vitaminB12: parseFloat(totals.vitB12.toFixed(1)),
       iron: parseFloat(totals.iron.toFixed(1)),
-      calcium: totals.calcium,
-      sodium: simulatedSodium,
+      calcium: Math.round(totals.calcium),
+      sodium: Math.round(simulatedSodium),
       waterMl: rand(2500, 4000),
       foodEntries,
       isRestDay,

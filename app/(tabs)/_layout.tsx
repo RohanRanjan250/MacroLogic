@@ -1,11 +1,11 @@
 import { Tabs, router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BorderRadius, Gradients, ColorPalette } from '../../src/theme';
-import { useThemeColors } from '../../src/themeContext';
+import { BorderRadius, ColorPalette, GradientSet } from '../../src/theme';
+import { useThemeColors, useGradients } from '../../src/themeContext';
 import { Text, View, TouchableOpacity } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
-function PlusTabButton({ Colors }: { Colors: ColorPalette }) {
+function PlusTabButton({ Colors, Gradients }: { Colors: ColorPalette; Gradients: GradientSet }) {
   // Floats slightly above the bar so it reads as an action button, not just another tab.
   return (
     <View style={{ flex: 1, alignItems: 'center' }}>
@@ -28,14 +28,14 @@ function PlusTabButton({ Colors }: { Colors: ColorPalette }) {
             borderWidth: 3, borderColor: Colors.bg,
           }}
         >
-          <Text style={{ fontSize: 26, color: '#fff', fontWeight: '700', marginTop: -2 }}>+</Text>
+          <Text style={{ fontSize: 26, color: Colors.bg, fontWeight: '700', marginTop: -2 }}>+</Text>
         </LinearGradient>
       </TouchableOpacity>
     </View>
   );
 }
 
-function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
+function TabIcon({ emoji, focused, Gradients }: { emoji: string; focused: boolean; Gradients: GradientSet }) {
   if (focused) {
     return (
       <LinearGradient
@@ -57,6 +57,7 @@ function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
 
 export default function TabLayout() {
   const Colors = useThemeColors();
+  const Gradients = useGradients();
 
   return (
     <Tabs
@@ -91,14 +92,14 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="📊" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon emoji="📊" focused={focused} Gradients={Gradients} />,
         }}
       />
       <Tabs.Screen
         name="log"
         options={{
           title: 'Log',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🍽️" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon emoji="🍽️" focused={focused} Gradients={Gradients} />,
         }}
       />
       {/* Dead-center of the 5 tabs on purpose — it's the one meant to grab the eye. */}
@@ -106,7 +107,7 @@ export default function TabLayout() {
         name="quick"
         options={{
           title: '',
-          tabBarButton: () => <PlusTabButton Colors={Colors} />,
+          tabBarButton: () => <PlusTabButton Colors={Colors} Gradients={Gradients} />,
         }}
         listeners={{
           tabPress: (e) => {
@@ -123,14 +124,14 @@ export default function TabLayout() {
         name="gym"
         options={{
           title: 'Gym',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🏋️" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon emoji="🏋️" focused={focused} Gradients={Gradients} />,
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" focused={focused} Gradients={Gradients} />,
         }}
       />
     </Tabs>

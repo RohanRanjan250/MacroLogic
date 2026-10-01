@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import GlassCard from '../../src/components/GlassCard';
@@ -197,39 +197,58 @@ export default function DashboardScreen() {
     setInputMuscle('');
   };
 
-  // Scrollable activity calendar — from the earliest log (or 90 days back if
-  // there's no history yet) through today, not just a fixed last-7-days window.
-  const calendarScrollRef = useRef<ScrollView>(null);
-  const calendarDays = useMemo(() => {
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  // Week-range history — groups days into Mon-Sun weeks (earliest log, or ~12
+  // weeks back if there's no history yet, through the current week), used by
+  // both the date-range scroller and the dynamic macro-bar grid below.
+  const weekScrollRef = useRef<ScrollView>(null);
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  const mondayOf = (d: Date) => {
+    const nd = new Date(d);
+    const dow = nd.getDay();
+    nd.setDate(nd.getDate() + (dow === 0 ? -6 : 1 - dow));
+    nd.setHours(0, 0, 0, 0);
+    return nd;
+  };
+
+  const weeks = useMemo(() => {
+    const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     const earliestLogDate = dailyLogs.length > 0 ? dailyLogs[0].date : null;
-    const todayDate = new Date();
-    const startDate = earliestLogDate ? new Date(earliestLogDate) : new Date(todayDate.getTime() - 90 * 86400000);
-    const totalDays = Math.max(1, Math.round((todayDate.getTime() - startDate.getTime()) / 86400000) + 1);
+    const currentWeekStart = mondayOf(new Date());
+    const startWeekStart = earliestLogDate
+      ? mondayOf(new Date(earliestLogDate))
+      : new Date(currentWeekStart.getTime() - 11 * 7 * 86400000);
+    const weekCount = Math.max(1, Math.round((currentWeekStart.getTime() - startWeekStart.getTime()) / (7 * 86400000)) + 1);
 
-    return Array.from({ length: totalDays }).map((_, i) => {
-      const d = new Date(startDate);
-      d.setDate(d.getDate() + i);
-      const ds = d.toISOString().split('T')[0];
-      const lg = dailyLogs.find(l => l.date === ds);
-
-      // green = hit the calorie target, yellow = within 200 kcal under it, red = otherwise (or not logged)
-      let status: 'green' | 'yellow' | 'red' = 'red';
-      if (lg && lg.calories > 0) {
-        if (lg.calories >= budget) status = 'green';
-        else if (lg.calories >= budget - 200) status = 'yellow';
-      }
-
-      return { date: ds, status, label: dayNames[d.getDay()], dateNum: d.getDate() };
+    return Array.from({ length: weekCount }).map((_, wi) => {
+      const wStart = new Date(startWeekStart);
+      wStart.setDate(wStart.getDate() + wi * 7);
+      const days = Array.from({ length: 7 }).map((_, di) => {
+        const d = new Date(wStart);
+        d.setDate(d.getDate() + di);
+        const ds = d.toISOString().split('T')[0];
+        return { date: ds, letter: dayLetters[di], log: dailyLogs.find(l => l.date === ds), isFuture: ds > todayStr };
+      });
+      const label = `${wStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${new Date(days[6].date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+      return { startDate: days[0].date, endDate: days[6].date, label, days };
     });
-  }, [dailyLogs, budget]);
+  }, [dailyLogs]);
 
-  const statusColor = { green: Colors.success, yellow: Colors.warning, red: Colors.danger };
+  const [selectedWeekIdx, setSelectedWeekIdx] = useState<number | null>(null);
+  const effectiveWeekIdx = Math.min(selectedWeekIdx ?? weeks.length - 1, weeks.length - 1);
+  const currentWeek = weeks[effectiveWeekIdx];
 
-  // Land on "today" (the right edge) on first render, without animating the jump.
+  // Land on the current week (the right edge) on first render, without animating the jump.
   useEffect(() => {
-    requestAnimationFrame(() => calendarScrollRef.current?.scrollToEnd({ animated: false }));
-  }, [calendarDays.length > 0]);
+    requestAnimationFrame(() => weekScrollRef.current?.scrollToEnd({ animated: false }));
+  }, [weeks.length > 0]);
+
+  const MACRO_BARS = [
+    { key: 'calories' as const, label: '🔥', color: '#3B82F6', target: budget },
+    { key: 'protein' as const, label: 'P', color: Colors.danger, target: profile?.protein || 150 },
+    { key: 'fat' as const, label: 'F', color: Colors.warning, target: profile?.fat || 70 },
+    { key: 'carbs' as const, label: 'C', color: Colors.success, target: profile?.carbs || 250 },
+  ];
 
   const chartData = useMemo(() => {
     let days = 30;
@@ -254,32 +273,29 @@ export default function DashboardScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>
-        <Text style={styles.greetingTitle}>🍎 AuraFit</Text>
+        <Text style={styles.greetingTitle}>AuraFit</Text>
         <View style={styles.streakBadge}>
           <Text style={styles.flameIconMini}>🎯 {calorieStreak} Days</Text>
         </View>
       </View>
 
-      {/* ——— TOP DATE SCROLLER ——— */}
+      {/* ——— DATE RANGE SCROLLER (one chip per week) ——— */}
       <ScrollView
-        ref={calendarScrollRef}
+        ref={weekScrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.calendarScroll}
-        contentContainerStyle={styles.calendarScrollContent}
+        contentContainerStyle={styles.weekScrollContent}
       >
-        {calendarDays.map((ds, i) => {
-          const isActive = ds.date === selectedDate;
+        {weeks.map((w, i) => {
+          const isActive = i === effectiveWeekIdx;
           return (
-            <TouchableOpacity key={i} style={styles.calendarScrollerItem} onPress={() => setSelectedDate(ds.date)}>
-              <Text style={styles.calendarDayText}>{ds.label}</Text>
-              <View style={[
-                styles.calendarCircleIcon,
-                { borderColor: statusColor[ds.status] },
-                isActive && styles.calendarCircleToday,
-              ]}>
-                <Text style={[styles.calendarNumText, isActive && styles.calendarNumToday]}>{ds.dateNum}</Text>
-              </View>
+            <TouchableOpacity
+              key={w.startDate}
+              style={[styles.weekChip, isActive && styles.weekChipActive]}
+              onPress={() => setSelectedWeekIdx(i)}
+            >
+              <Text style={[styles.weekChipText, isActive && styles.weekChipTextActive]}>{w.label}</Text>
             </TouchableOpacity>
           );
         })}
@@ -313,69 +329,60 @@ export default function DashboardScreen() {
         </GlassCard>
       )}
 
-      {/* ——— CENTRAL RINGS (Horizontal Layout) ——— */}
-      <GlassCard glow style={styles.heroCard}>
-        <View style={styles.heroTextCol}>
-          <View style={styles.heroRowNumbers}>
-            <Text style={styles.heroConsumed}>{consumed}</Text>
-            <Text style={styles.heroTarget}> /{budget}</Text>
+      {/* Dynamic weekly macro bars — replaces the old standalone calorie ring
+          card entirely; calories is just the first row here now. */}
+      <GlassCard>
+        <View style={styles.barsWidgetRow}>
+          <View style={styles.barsGrid}>
+            {currentWeek.days.map(day => {
+              const isSelectedDay = day.date === selectedDate;
+              return (
+                <TouchableOpacity
+                  key={day.date}
+                  style={[styles.barsCol, isSelectedDay && styles.barsColActive]}
+                  onPress={() => setSelectedDate(day.date)}
+                  disabled={day.isFuture}
+                >
+                  {MACRO_BARS.map(m => {
+                    const value = day.log ? (day.log as any)[m.key] || 0 : 0;
+                    const ratio = m.target > 0 ? Math.max(0, Math.min(1, value / m.target)) : 0;
+                    const hasData = !!day.log && value > 0;
+                    const metTarget = m.target > 0 && value >= m.target;
+                    return (
+                      <View key={m.key} style={styles.barTrack}>
+                        {hasData && <View style={[styles.barFill, { height: `${ratio * 100}%`, backgroundColor: m.color }]} />}
+                        {/* Target line — a flat gray mark until that day's target is actually hit, then solid dark/"done". */}
+                        {hasData && <View style={[styles.barTick, metTarget ? { backgroundColor: Colors.text, opacity: 1 } : { backgroundColor: Colors.textMuted, opacity: 0.6 }]} />}
+                        {!hasData && !day.isFuture && <View style={styles.barEmptyDash} />}
+                      </View>
+                    );
+                  })}
+                  <Text style={[styles.barsDayLabel, isSelectedDay && styles.barsDayLabelActive]}>{day.letter}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-          <Text style={styles.heroLabel}>Calories eaten</Text>
-        </View>
-        <View style={styles.heroRingCol}>
-          <SvgRing
-            progress={budget > 0 ? consumed / budget : 0}
-            size={120}
-            strokeWidth={14}
-            color={consumed > budget ? Colors.danger : Colors.text}
-            gradientColors={consumed > budget ? undefined : [Colors.accentLight, Colors.accentSecondary]}
-          >
-            <Text style={styles.heroRingIcon}>🔥</Text>
-          </SvgRing>
+
+          <View style={styles.barsNumbers}>
+            <View>
+              <Text style={styles.barsNumValue}>{Math.round(selectedLog?.calories || 0)}🔥</Text>
+              <Text style={styles.barsNumTarget}>of {budget}</Text>
+            </View>
+            <View>
+              <Text style={[styles.barsNumValue, { color: Colors.danger }]}>{Math.round(selectedLog?.protein || 0)} P</Text>
+              <Text style={styles.barsNumTarget}>of {profile?.protein || 150}</Text>
+            </View>
+            <View>
+              <Text style={[styles.barsNumValue, { color: Colors.warning }]}>{Math.round(selectedLog?.fat || 0)} F</Text>
+              <Text style={styles.barsNumTarget}>of {profile?.fat || 70}</Text>
+            </View>
+            <View>
+              <Text style={[styles.barsNumValue, { color: Colors.success }]}>{Math.round(selectedLog?.carbs || 0)} C</Text>
+              <Text style={styles.barsNumTarget}>of {profile?.carbs || 250}</Text>
+            </View>
+          </View>
         </View>
       </GlassCard>
-
-      {/* Micro-Analytic Rings */}
-      <View style={styles.microCardRow}>
-        <GlassCard style={styles.microCard}>
-          <View style={styles.microNumRow}>
-            <Text style={styles.microCardValue}>{Math.round(selectedLog?.protein || 0)}</Text>
-            <Text style={styles.microCardTarget}> /{profile?.protein || 150}g</Text>
-          </View>
-          <Text style={styles.microCardLabel}>Protein eaten</Text>
-          <View style={styles.microRingWrapper}>
-            <SvgRing progress={(selectedLog?.protein || 0) / (profile?.protein || 150)} size={60} strokeWidth={6} color={Colors.danger}>
-              <Text>🐔</Text>
-            </SvgRing>
-          </View>
-        </GlassCard>
-
-        <GlassCard style={styles.microCard}>
-          <View style={styles.microNumRow}>
-            <Text style={styles.microCardValue}>{Math.round(selectedLog?.carbs || 0)}</Text>
-            <Text style={styles.microCardTarget}> /{profile?.carbs || 250}g</Text>
-          </View>
-          <Text style={styles.microCardLabel}>Carbs eaten</Text>
-          <View style={styles.microRingWrapper}>
-            <SvgRing progress={(selectedLog?.carbs || 0) / (profile?.carbs || 250)} size={60} strokeWidth={6} color={Colors.warning}>
-              <Text>🌾</Text>
-            </SvgRing>
-          </View>
-        </GlassCard>
-
-        <GlassCard style={styles.microCard}>
-          <View style={styles.microNumRow}>
-            <Text style={styles.microCardValue}>{Math.round(selectedLog?.fat || 0)}</Text>
-            <Text style={styles.microCardTarget}> /{profile?.fat || 70}g</Text>
-          </View>
-          <Text style={styles.microCardLabel}>Fat eaten</Text>
-          <View style={styles.microRingWrapper}>
-            <SvgRing progress={(selectedLog?.fat || 0) / (profile?.fat || 70)} size={60} strokeWidth={6} color={Colors.accentSecondary}>
-              <Text>🥑</Text>
-            </SvgRing>
-          </View>
-        </GlassCard>
-      </View>
 
       {/* Primary Stats */}
       <View style={styles.statRow}>
@@ -522,6 +529,8 @@ export default function DashboardScreen() {
               color: () => Colors.accent,
               labelColor: () => Colors.textMuted,
               propsForBackgroundLines: { stroke: Colors.border },
+              fillShadowGradientOpacity: 0,
+              fillShadowGradientToOpacity: 0,
             }}
             bezier
             style={{ marginLeft: -16, marginTop: 16 }}
@@ -562,6 +571,32 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   // Date Scroller
   calendarScroll: { marginBottom: Spacing.xl },
   calendarScrollContent: { flexDirection: 'row', gap: 14, paddingHorizontal: 4 },
+
+  weekScrollContent: { flexDirection: 'row', gap: 10, paddingHorizontal: 4 },
+  weekChip: {
+    paddingVertical: 8, paddingHorizontal: 14, borderRadius: BorderRadius.full,
+    backgroundColor: Colors.cardFill, borderWidth: 1, borderColor: Colors.cardBorder,
+  },
+  weekChipActive: { backgroundColor: Colors.accent, borderColor: Colors.accent },
+  weekChipText: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700' },
+  weekChipTextActive: { color: Colors.bg },
+
+  // Dynamic weekly macro bars — big, boxy (sharp-cornered) fill gauges, not
+  // pills. Numbers panel is a fixed width so the bars genuinely get the rest
+  // of the row instead of splitting it with a flexible neighbor.
+  barsWidgetRow: { flexDirection: 'row', gap: Spacing.md },
+  barsGrid: { flex: 1, flexDirection: 'row', justifyContent: 'space-between' },
+  barsCol: { flex: 1, alignItems: 'center', gap: 5, paddingVertical: 4, borderRadius: BorderRadius.sm, borderWidth: 1.5, borderColor: 'transparent' },
+  barsColActive: { borderColor: Colors.text },
+  barTrack: { width: 16, height: 72, borderRadius: 4, backgroundColor: Colors.surfaceElevated, overflow: 'hidden', justifyContent: 'flex-end' },
+  barFill: { width: '100%', borderRadius: 4 },
+  barTick: { position: 'absolute', top: 2, left: 1, right: 1, height: 2, backgroundColor: Colors.bg, opacity: 0.5, borderRadius: 1 },
+  barEmptyDash: { width: '100%', height: 3, borderRadius: 1, backgroundColor: Colors.border, alignSelf: 'center', marginTop: 'auto', marginBottom: 'auto' },
+  barsDayLabel: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700', marginTop: 4 },
+  barsDayLabelActive: { color: Colors.accent },
+  barsNumbers: { width: 92, gap: 14, justifyContent: 'center' },
+  barsNumValue: { color: Colors.text, fontSize: FontSize.lg, fontWeight: '800', textAlign: 'right' },
+  barsNumTarget: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600', textAlign: 'right' },
   calendarScrollerItem: { alignItems: 'center', gap: 8 },
   calendarDayText: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700' },
   calendarCircleIcon: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
@@ -584,7 +619,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   cardTitle: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.md },
   infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' },
   infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
-  infoBubble: { backgroundColor: 'rgba(168,85,247,0.1)', padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: 'rgba(168,85,247,0.3)' },
+  infoBubble: { backgroundColor: Colors.accentDim, padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: Colors.accentGlow },
   infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
 
   // Central Hero Horizontal Card

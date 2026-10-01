@@ -1,12 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { darkColors, lightColors, ColorPalette } from './theme';
+import { darkColors, lightColors, darkGradients, lightGradients, ColorPalette, GradientSet } from './theme';
 
 export type ThemeMode = 'light' | 'dark';
 
 interface ThemeContextValue {
   mode: ThemeMode;
   colors: ColorPalette;
+  gradients: GradientSet;
   toggleMode: () => void;
   setMode: (m: ThemeMode) => void;
 }
@@ -38,9 +39,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const colors = mode === 'light' ? lightColors : darkColors;
+  const gradients = mode === 'light' ? lightGradients : darkGradients;
 
   return (
-    <ThemeContext.Provider value={{ mode, colors, toggleMode, setMode }}>
+    <ThemeContext.Provider value={{ mode, colors, gradients, toggleMode, setMode }}>
       {children}
     </ThemeContext.Provider>
   );
@@ -55,4 +57,8 @@ export function useTheme(): ThemeContextValue {
 /** Shortcut for the common case of just needing the current palette. */
 export function useThemeColors(): ColorPalette {
   return useTheme().colors;
+}
+
+export function useGradients(): GradientSet {
+  return useTheme().gradients;
 }

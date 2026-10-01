@@ -1,8 +1,8 @@
 import React, { useMemo } from 'react';
 import { View, StyleSheet, ViewStyle, StyleProp } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BorderRadius, Spacing, Gradients, ColorPalette } from '../theme';
-import { useThemeColors } from '../themeContext';
+import { BorderRadius, Spacing, ColorPalette } from '../theme';
+import { useThemeColors, useGradients } from '../themeContext';
 
 interface Props {
   children: React.ReactNode;
@@ -12,6 +12,7 @@ interface Props {
 
 export default function GlassCard({ children, style, glow }: Props) {
   const Colors = useThemeColors();
+  const Gradients = useGradients();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
 
   if (glow) {

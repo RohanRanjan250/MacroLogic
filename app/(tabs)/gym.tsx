@@ -3,8 +3,8 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
   Alert, Modal, Dimensions, Vibration,
 } from 'react-native';
-import { Spacing, FontSize, BorderRadius, Gradients, ColorPalette } from '../../src/theme';
-import { useThemeColors } from '../../src/themeContext';
+import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
+import { useThemeColors, useGradients } from '../../src/themeContext';
 import { useStore, WorkoutLog, ExerciseLog, WorkoutSet } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
@@ -18,6 +18,7 @@ type PPLType = 'push' | 'pull' | 'legs';
 
 export default function GymScreen() {
   const Colors = useThemeColors();
+  const Gradients = useGradients();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { workoutLogs, addWorkoutLog, dailyLogs, updateDailyLog } = useStore();
   const gymStreak = useMemo(() => getGymStreak(workoutLogs), [workoutLogs]);
@@ -395,7 +396,7 @@ export default function GymScreen() {
         })}
 
         {activeExercises.length > 0 && (
-          <SquircleButton title="💾 Save Workout" variant="success" size="lg" onPress={saveWorkout} style={{ marginBottom: Spacing.lg }} />
+          <SquircleButton title="💾 Save Workout" variant="primary" size="lg" onPress={saveWorkout} style={{ width: '100%', marginTop: Spacing.sm, marginBottom: Spacing.lg }} />
         )}
 
         {/* ═══════ PAST WORKOUTS ═══════ */}
@@ -707,7 +708,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: Spacing.md },
   infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' },
   infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
-  infoBubble: { backgroundColor: 'rgba(168,85,247,0.1)', padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: 'rgba(168,85,247,0.3)' },
+  infoBubble: { backgroundColor: Colors.accentDim, padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: Colors.accentGlow },
   infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
 
   // Exercise chips
@@ -717,7 +718,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
   },
   exerciseChipActive: { backgroundColor: Colors.accentDim, borderColor: Colors.accent },
-  exerciseChipText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
+  exerciseChipText: { color: Colors.textSecondary, fontSize: FontSize.md, fontWeight: '600' },
   exerciseChipTextActive: { color: Colors.accent },
   exerciseMuscle: { color: Colors.textMuted, fontSize: FontSize.xs, marginTop: 2 },
 

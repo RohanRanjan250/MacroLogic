@@ -9,7 +9,7 @@ import { generateSeedData } from '../../src/lib/seedData';
 import { useStore } from '../../src/store';
 import { useAuth } from '../../src/auth';
 import { useTheme } from '../../src/themeContext';
-import { BorderRadius, FontSize, Gradients, Spacing, ColorPalette } from '../../src/theme';
+import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 
 interface RowDef {
   icon: string;
@@ -20,8 +20,8 @@ interface RowDef {
 }
 
 export default function SettingsScreen() {
-  const { colors: Colors, mode, toggleMode } = useTheme();
-  const styles = useMemo(() => makeStyles(Colors), [Colors]);
+  const { colors: Colors, gradients: Gradients, mode, toggleMode } = useTheme();
+  const styles = useMemo(() => makeStyles(Colors, mode), [Colors, mode]);
   const {
     profile, dailyLogs, workoutLogs, frequentFoods,
     addDailyLog, addWorkoutLog, updateFrequentFoods, addEpochSnapshot,
@@ -168,7 +168,7 @@ export default function SettingsScreen() {
   );
 }
 
-const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
+const makeStyles = (Colors: ColorPalette, mode: 'light' | 'dark') => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
   title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800', marginBottom: Spacing.lg },
@@ -177,14 +177,21 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
     borderRadius: BorderRadius.xl, padding: Spacing.lg, marginBottom: Spacing.lg,
   },
+  // The banner sits on Gradients.accent, which flips light<->dark between
+  // themes (dark pill in light mode, light pill in dark mode) — Colors.bg is
+  // always that gradient's correct inverse, so text/icons stay readable
+  // either way. (Using a translucent *color*, not View opacity, for the
+  // circle fill — opacity would also fade the initial letter inside it.)
   avatarCircle: {
-    width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)',
+    width: 48, height: 48, borderRadius: 24,
+    backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.2)',
+    alignItems: 'center', justifyContent: 'center', borderWidth: 1.5,
+    borderColor: mode === 'dark' ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.35)',
   },
-  avatarInitial: { color: '#fff', fontSize: FontSize.lg, fontWeight: '800' },
-  bannerName: { color: '#fff', fontSize: FontSize.md, fontWeight: '800' },
-  bannerSub: { color: 'rgba(255,255,255,0.8)', fontSize: FontSize.xs, fontWeight: '600', marginTop: 2, textTransform: 'capitalize' },
-  chevronLight: { color: 'rgba(255,255,255,0.8)', fontSize: 22, fontWeight: '700' },
+  avatarInitial: { color: Colors.bg, fontSize: FontSize.lg, fontWeight: '800' },
+  bannerName: { color: Colors.bg, fontSize: FontSize.md, fontWeight: '800' },
+  bannerSub: { color: Colors.bg, opacity: 0.75, fontSize: FontSize.xs, fontWeight: '600', marginTop: 2, textTransform: 'capitalize' },
+  chevronLight: { color: Colors.bg, opacity: 0.75, fontSize: 22, fontWeight: '700' },
 
   groupTitle: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.sm, marginLeft: 4 },
   row: {
