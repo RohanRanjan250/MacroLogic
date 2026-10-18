@@ -36,15 +36,24 @@ export interface MacroResult {
   iron?: number;
   calcium?: number;
   sodium?: number;
+  satFat?: number;
+  monoFat?: number;
+  polyFat?: number;
+  transFat?: number;
+  omega3?: number;
+  choline?: number;
+  iodine?: number;
+  addedSugar?: number;
   description: string;
 }
 
 const TEXT_PROMPT = `You are a nutrition expert. The user will describe food they ate.
 Estimate the macronutrients AND micronutrients as accurately as possible.
 Return ONLY a valid JSON object with NO markdown formatting, NO backticks, NO explanation. Just the raw JSON:
-{"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "vitaminA": 0, "vitaminC": 0, "vitaminD": 0, "vitaminB12": 0, "iron": 0, "calcium": 0, "sodium": 0, "description": "short name"}
+{"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "vitaminA": 0, "vitaminC": 0, "vitaminD": 0, "vitaminB12": 0, "iron": 0, "calcium": 0, "sodium": 0, "satFat": 0, "monoFat": 0, "polyFat": 0, "transFat": 0, "omega3": 0, "choline": 0, "iodine": 0, "addedSugar": 0, "description": "short name"}
 
 All macro values in grams. Calories in kcal. Vitamins: A in mcg, C in mg, D in mcg, B12 in mcg. Iron in mg, Calcium in mg, Sodium in mg.
+satFat/monoFat/polyFat/transFat in grams (should roughly sum to the total fat). omega3 is EPA+DHA in grams. choline in mg. iodine in mcg. addedSugar in grams (sugar added during processing/cooking — NOT natural sugar from fruit/milk; estimate 0 if the food has no added sugar).
 Be realistic with Indian portion sizes.
 
 User's food: `;
@@ -52,9 +61,10 @@ User's food: `;
 const PHOTO_PROMPT = `You are a nutrition facts label reader. The user has taken a photo of a nutrition facts label on food packaging.
 Extract ALL the nutritional information visible on this label.
 Return ONLY a valid JSON object with NO markdown formatting, NO backticks, NO explanation. Just the raw JSON:
-{"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "vitaminA": 0, "vitaminC": 0, "vitaminD": 0, "vitaminB12": 0, "iron": 0, "calcium": 0, "sodium": 0, "description": "product name"}
+{"calories": 0, "protein": 0, "carbs": 0, "fat": 0, "fiber": 0, "vitaminA": 0, "vitaminC": 0, "vitaminD": 0, "vitaminB12": 0, "iron": 0, "calcium": 0, "sodium": 0, "satFat": 0, "monoFat": 0, "polyFat": 0, "transFat": 0, "omega3": 0, "choline": 0, "iodine": 0, "addedSugar": 0, "description": "product name"}
 
 All macro values in grams. Calories in kcal. Vitamins: A in mcg, C in mg, D in mcg, B12 in mcg. Iron in mg, Calcium in mg, Sodium in mg.
+Indian labels usually list "Saturated Fat" directly (use it for satFat) and often "Added Sugar" separately from total sugar (use it for addedSugar) — read those exact fields when present rather than estimating.
 If a value is not on the label, use 0. Read the label carefully.`;
 
 export async function estimateMacros(foodDescription: string): Promise<MacroResult> {

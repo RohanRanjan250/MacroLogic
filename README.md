@@ -36,7 +36,7 @@ MacroLogic is a high-precision metabolic engine and fitness tracker built with R
 
 ### V5: UI Polish & History
 - Refactored Log screen with horizontal section tabs.
-- Added Gym History section with a horizontal date scroller.
+- Added Gym History section with a horizontal date scroller.07
 - Fixed micronutrient carry-over from frequent food tiles.
 
 ## 🧪 Setup & Installation

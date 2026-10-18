@@ -13,8 +13,10 @@ export interface Profile {
   intensity: 'sedentary' | 'light' | 'moderate' | 'very_active' | 'extra_active';
   goal: 'bulk' | 'cut' | 'maintain';
   bulkStyle?: 'lean' | 'aggressive';
+  cutStyle?: 'lean' | 'aggressive';
   targetWeight?: number;
   targetMonths?: number;
+  goalSetDate?: string; // when the current goal/timeline was (re)set — used to detect falling behind schedule
   bmr: number;
   tdee: number;
   calorieBudget: number;
@@ -27,6 +29,11 @@ export interface Profile {
   waterRetentionPauseUntil?: number; // timestamp in MS
   katchMcardleActive?: boolean;
   firstWeekLockout?: boolean;
+  // Goal-safety rail state (see checkGoalSafety in brain.ts)
+  goalWarningIssuedAt?: string; // date the warning was first raised
+  goalWarningReason?: 'overeating' | 'behind_schedule'; // which check raised it — determines what auto-correcting means
+  goalAutoCapped?: boolean; // true once the brain has auto-corrected an unsafe surplus/deficit or timeline
+  lastManualPlanEditDate?: string; // stamped whenever the user edits goal/calories themselves — cancels a pending warning
 }
 
 export interface FoodEntry {
@@ -64,6 +71,16 @@ export interface FoodEntry {
   selenium?: number;
   manganese?: number;
   molybdenum?: number;
+  // Fat quality breakdown + the other nutrients DIET.md tracks that generic
+  // "fat"/"carbs" totals don't capture.
+  satFat?: number;
+  monoFat?: number;
+  polyFat?: number;
+  transFat?: number;
+  omega3?: number; // EPA+DHA, g
+  choline?: number; // mg
+  iodine?: number; // mcg
+  addedSugar?: number; // g
   source: 'manual' | 'ai' | 'photo' | 'tile';
 }
 
@@ -103,6 +120,14 @@ export interface DailyLog {
   selenium?: number;
   manganese?: number;
   molybdenum?: number;
+  satFat?: number;
+  monoFat?: number;
+  polyFat?: number;
+  transFat?: number;
+  omega3?: number;
+  choline?: number;
+  iodine?: number;
+  addedSugar?: number;
   waterMl?: number;      // Deprecated in favor of water? Keeping for parsing safety
   water?: number;        // water intake in L
   creatine?: boolean;
@@ -167,6 +192,14 @@ export interface FrequentFood {
   seleniumPer?: number;
   manganesePer?: number;
   molybdenumPer?: number;
+  satFatPer?: number;
+  monoFatPer?: number;
+  polyFatPer?: number;
+  transFatPer?: number;
+  omega3Per?: number;
+  cholinePer?: number;
+  iodinePer?: number;
+  addedSugarPer?: number;
 }
 
 export interface EpochSnapshot {
@@ -188,9 +221,10 @@ export interface EpochSnapshot {
 export interface BrainInsight {
   id: string;
   date: string;
-  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion';
+  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion' | 'goal-safety';
   title: string;
-  body: string;
+  body: string; // short, plain-language — always shown
+  details?: string; // the full numbers/reasoning — shown behind a "Why?" toggle
   actionLabel?: string;
   actionValue?: any;
   dismissed?: boolean;

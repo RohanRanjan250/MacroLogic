@@ -31,6 +31,14 @@ const EXTRA_MICROS = [
   { key: 'selenium', label: 'Selen.', unit: 'mcg' },
   { key: 'manganese', label: 'Mangan.', unit: 'mg' },
   { key: 'molybdenum', label: 'Molyb.', unit: 'mcg' },
+  { key: 'satFat', label: 'Sat Fat', unit: 'g' },
+  { key: 'monoFat', label: 'MUFA', unit: 'g' },
+  { key: 'polyFat', label: 'PUFA', unit: 'g' },
+  { key: 'transFat', label: 'Trans', unit: 'g' },
+  { key: 'omega3', label: 'Omega-3', unit: 'g' },
+  { key: 'choline', label: 'Choline', unit: 'mg' },
+  { key: 'iodine', label: 'Iodine', unit: 'mcg' },
+  { key: 'addedSugar', label: 'Add.Sugar', unit: 'g' },
 ];
 
 export default function FrequentFoodsScreen() {

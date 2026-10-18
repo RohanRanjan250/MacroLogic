@@ -1,5 +1,10 @@
-import { DailyLog, WorkoutLog, Profile, BrainInsight } from '../store';
+import { DailyLog, WorkoutLog, Profile, BrainInsight, EpochSnapshot } from '../store';
 import { gaussianSmooth, getCreatineStreak } from './expenditure';
+import { calculatePlan, calculateDynamicSurplus, calculateDynamicDeficit, getSafeRateRange } from './planning';
+
+function daysBetween(dateA: string, dateB: string): number {
+  return Math.round((new Date(dateB).getTime() - new Date(dateA).getTime()) / 86400000);
+}
 
 function getCreatineSaturationOffset(
   fullLogs: DailyLog[],
@@ -441,8 +446,6 @@ export function checkMicronutrientGaps(logs: DailyLog[], profile: Profile): Nutr
 // 7. BRAIN V2 STRATEGY ENGINE (21-Day Epochs)
 // ——————————————————————————————————————————————
 
-import { EpochSnapshot } from '../store';
-
 export interface EpochEvaluationResult {
   snapshot: EpochSnapshot;
   hardBaselineLock?: number; // New locked baseline if stabilized
@@ -695,6 +698,7 @@ export function generateInsights(
       type: 'metabolic',
       title: '🧠 Metabolic Mirror',
       body: truth.explanation,
+      details: `Compares your actual trend-weight change over the last ~14 days against what your logged calories should have produced at your previous expenditure estimate (${(profile.learnedExpenditure || profile.tdee)} kcal). The gap between predicted and actual becomes a ${truth.delta > 0 ? '+' : ''}${truth.delta} kcal/day correction, capped at ±150/check so one noisy window can't swing it too far at once.`,
     });
   }
 
@@ -719,6 +723,7 @@ export function generateInsights(
       type: 'plateau',
       title: '📉 Plateau Detected',
       body: plateau.suggestion,
+      details: `Trend weight has moved less than 0.15kg over the last 10 days (Gaussian-smoothed to filter out day-to-day water/sodium noise). ${plateau.extraCalories > 0 ? `Suggested addition (${plateau.extraCalories} kcal) is half the gap between your current trend and your target ${profile.bulkStyle || ''} bulk rate.` : `Suggested reduction (${plateau.extraCalories} kcal) is a standard first-step cut correction.`}`,
     });
   }
 
@@ -752,32 +757,203 @@ export function generateInsights(
   return insights.filter(Boolean);
 }
 
+// calculateDynamicSurplus / calculateDynamicDeficit moved to planning.ts —
+// brain.ts needs calculatePlan from planning.ts (for recomputeTargets below),
+// and planning.ts already needed these two, so keeping them here would make
+// a circular import between the two files.
+
 // ——————————————————————————————————————————————
-// 9. DYNAMIC SURPLUS CALCULATION
+// 10. CONTINUOUS TARGET RECOMPUTATION (confidence-weighted)
 // ——————————————————————————————————————————————
 
-export function calculateDynamicSurplus(
-  currentWeight: number, 
-  targetWeight: number, 
-  targetMonths: number, 
-  bulkStyle: 'lean' | 'aggressive'
-): number {
-  const weightToGain = targetWeight - currentWeight;
-  const totalDays = targetMonths * 30.4375;
-  
-  if (!targetMonths || targetMonths <= 0 || weightToGain <= 0) {
-    return bulkStyle === 'aggressive' ? 500 : 250;
+export type ConfidenceTier = 'low' | 'medium' | 'high';
+
+/** 0-1 completed epochs = low, 2 = medium, 3+ = high. More history, more trust. */
+export function getConfidenceTier(epochCount: number): ConfidenceTier {
+  if (epochCount >= 3) return 'high';
+  if (epochCount >= 2) return 'medium';
+  return 'low';
+}
+
+// How much a fresh measurement moves the blended estimate — low confidence
+// damps hard (early data is noisy), high confidence responds faster.
+const CONFIDENCE_BLEND: Record<ConfidenceTier, number> = { low: 0.3, medium: 0.5, high: 0.7 };
+
+export interface RecomputeResult {
+  calorieBudget: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  tdee: number;
+}
+
+/**
+ * Takes a freshly measured expenditure (from runTruthCheck or evaluateEpoch)
+ * and recomputes the FULL target set — calorieBudget, protein, fat, AND
+ * carbs. Previously only calorieBudget/protein ever got rewritten (at day 7
+ * and day 21 only) and carbs/fat just sat stale; this is the fix, and it's
+ * meant to be called every time a measurement actually changes, not on a
+ * fixed day-7/day-21 schedule.
+ */
+export function recomputeTargets(profile: Profile, freshExpenditure: number, epochCount: number): RecomputeResult {
+  const blend = CONFIDENCE_BLEND[getConfidenceTier(epochCount)];
+  const currentExp = profile.learnedExpenditure || profile.tdee;
+  const blendedExpenditure = Math.round(currentExp + (freshExpenditure - currentExp) * blend);
+
+  // Reuse calculatePlan purely for the goal-rate sizing (bulk/cut surplus or
+  // deficit) — not its own from-scratch Mifflin/Katch estimate, since the
+  // whole point is anchoring to the LEARNED expenditure instead.
+  const plan = calculatePlan({
+    height: profile.height, weight: profile.weight, age: profile.age, sex: profile.sex,
+    intensity: profile.intensity, goal: profile.goal, bulkStyle: profile.bulkStyle, cutStyle: profile.cutStyle,
+    targetWeight: profile.targetWeight, targetMonths: profile.targetMonths,
+  });
+  const goalAdjustment = plan.calorieBudget - plan.tdee;
+  const calorieBudget = Math.max(1200, Math.round(blendedExpenditure + goalAdjustment));
+
+  const protein = plan.protein; // bodyweight-based, independent of calorieBudget
+  const fatFromPct = Math.round((calorieBudget * 0.25) / 9);
+  const fatFloor = Math.round(profile.weight * 0.8);
+  const fatCeiling = Math.round(profile.weight * 1.2);
+  const fat = Math.max(fatFloor, Math.min(fatCeiling, fatFromPct));
+  const carbs = Math.max(0, Math.round((calorieBudget - protein * 4 - fat * 9) / 4));
+
+  return { calorieBudget, protein, fat, carbs, tdee: blendedExpenditure };
+}
+
+// ——————————————————————————————————————————————
+// 11. GOAL SAFETY RAIL — warn, then act if ignored
+// ——————————————————————————————————————————————
+
+export interface GoalSafetyResult {
+  warning: BrainInsight | null;
+  autoCorrection: BrainInsight | null;
+  profileUpdates: Partial<Profile>;
+}
+
+const GRACE_PERIOD_DAYS = 7;
+
+/**
+ * Two different unsafe situations, each handled differently per the user:
+ *  - "overeating": actively gaining faster than the safe rate / fat-dominant
+ *    gain (evaluateEpoch's qualityScore, or the existing rapid-gain check).
+ *    Auto-correction caps calorieBudget to the safe rate for their style.
+ *  - "behind_schedule": they under-ate for a while, and hitting the ORIGINAL
+ *    deadline would now require eating at/above the safe ceiling for a long
+ *    stretch just to catch up. Auto-correction extends the timeline instead
+ *    of pushing calories further (they're already capped) — the deadline,
+ *    not the food, is what's unsafe here.
+ * Either way: warn first, only act after a 7-day grace period, and never act
+ * at all if the user manually edited their plan since the warning was raised.
+ */
+export function checkGoalSafety(
+  profile: Profile,
+  latestEpoch: EpochSnapshot | null
+): GoalSafetyResult {
+  const today = new Date().toISOString().split('T')[0];
+  const noop: GoalSafetyResult = { warning: null, autoCorrection: null, profileUpdates: {} };
+
+  if (profile.goal === 'maintain') return noop;
+
+  // ---- Trigger A: overeating beyond a safe rate ----
+  const overeating = !!latestEpoch && profile.goal === 'bulk' && (
+    (latestEpoch.qualityScore !== undefined && latestEpoch.qualityScore < 0.3 && latestEpoch.weightDelta > 0) ||
+    latestEpoch.weightDelta > profile.weight * 0.008 * 3 // >0.8% bodyweight/week sustained ~3 weeks
+  );
+
+  // ---- Trigger B: behind schedule — the deadline, not the food, is unsafe ----
+  let behindSchedule = false;
+  if (profile.targetWeight != null && profile.targetMonths && profile.goalSetDate) {
+    const elapsedDays = daysBetween(profile.goalSetDate, today);
+    const totalDays = profile.targetMonths * 30.4375;
+    const remainingDays = totalDays - elapsedDays;
+    const remainingChange = profile.goal === 'bulk'
+      ? profile.targetWeight - profile.weight
+      : profile.weight - profile.targetWeight;
+
+    if (remainingDays > 0 && remainingDays < totalDays && remainingChange > 0) {
+      const requiredDailyRate = (remainingChange * 7700) / remainingDays;
+      const style = (profile.goal === 'bulk' ? profile.bulkStyle : profile.cutStyle) || 'lean';
+      const { max: safeMax } = getSafeRateRange(profile.goal as 'bulk' | 'cut', style);
+      behindSchedule = requiredDailyRate > safeMax;
+    }
   }
 
-  // Core Thermodynamic Formula (7700 kcal per 1kg body mass)
-  let calculatedSurplus = (weightToGain * 7700) / totalDays;
+  const reason: 'overeating' | 'behind_schedule' | null = overeating ? 'overeating' : behindSchedule ? 'behind_schedule' : null;
 
-  // HARD GUARDRAILS (Biologically safe clamping ranges)
-  const MAX_SURPLUS = bulkStyle === 'aggressive' ? 600 : 350; 
-  const MIN_SURPLUS = bulkStyle === 'aggressive' ? 300 : 150;
+  const editedSinceWarning = profile.goalWarningIssuedAt && profile.lastManualPlanEditDate
+    && profile.lastManualPlanEditDate >= profile.goalWarningIssuedAt;
 
-  // Clamp the calculation between our safety limits
-  calculatedSurplus = Math.max(MIN_SURPLUS, Math.min(calculatedSurplus, MAX_SURPLUS));
+  // User already acted on the warning — clear it, nothing left to do.
+  if (profile.goalWarningIssuedAt && editedSinceWarning) {
+    return { warning: null, autoCorrection: null, profileUpdates: { goalWarningIssuedAt: undefined, goalWarningReason: undefined } };
+  }
 
-  return Math.round(calculatedSurplus);
+  // Condition resolved on its own (e.g. they already slowed down) — clear it.
+  if (profile.goalWarningIssuedAt && !reason) {
+    return { warning: null, autoCorrection: null, profileUpdates: { goalWarningIssuedAt: undefined, goalWarningReason: undefined } };
+  }
+
+  // No active warning yet, but something just tripped — raise it.
+  if (!profile.goalWarningIssuedAt && reason) {
+    const body = reason === 'overeating'
+      ? `You're gaining faster than planned, and it looks like mostly fat rather than muscle. You can lower your own calories, or in ${GRACE_PERIOD_DAYS} days we'll cap it to a safer rate automatically if nothing changes.`
+      : `To still hit your original goal date, you'd need to eat right at the edge of what's safe for a long stretch — the timeline is what's unrealistic here, not your eating. You can push the date out yourself, or in ${GRACE_PERIOD_DAYS} days we'll adjust it for you automatically if nothing changes.`;
+    const details = reason === 'overeating'
+      ? `Quality score and/or weight trend over the last epoch show gain beyond the safe ~0.8%-bodyweight/week ceiling, with more fat than muscle being added.`
+      : `Remaining weight change needed vs. remaining days on your current timeline implies a daily rate above the safe max for your ${profile.goal === 'bulk' ? 'bulk' : 'cut'} style.`;
+    return {
+      warning: {
+        id: `goal-safety-${today}`, date: today, type: 'goal-safety',
+        title: reason === 'overeating' ? '⚠️ Gaining Too Fast' : '📅 Behind Schedule',
+        body, details,
+      },
+      autoCorrection: null,
+      profileUpdates: { goalWarningIssuedAt: today, goalWarningReason: reason },
+    };
+  }
+
+  // Active warning, same reason still firing, grace period elapsed — act.
+  if (profile.goalWarningIssuedAt && reason === profile.goalWarningReason) {
+    const daysSinceWarning = daysBetween(profile.goalWarningIssuedAt, today);
+    if (daysSinceWarning >= GRACE_PERIOD_DAYS) {
+      if (reason === 'overeating') {
+        const style = profile.bulkStyle || 'lean';
+        const safeSurplus = calculateDynamicSurplus(profile.weight, profile.targetWeight || profile.weight, profile.targetMonths || 1, style);
+        const baseExp = profile.learnedExpenditure || profile.tdee;
+        const cappedBudget = Math.round(baseExp + safeSurplus);
+        return {
+          warning: null,
+          autoCorrection: {
+            id: `goal-safety-autocap-${today}`, date: today, type: 'goal-safety',
+            title: '🛡️ Calories Auto-Capped',
+            body: `You didn't change anything after the warning, so we capped your daily budget to ${cappedBudget} kcal — the safe max for a ${style} bulk — to stop the excess fat gain.`,
+            details: `Previous budget: ${profile.calorieBudget} kcal. New budget = learned expenditure (${baseExp}) + safe max surplus (${safeSurplus}).`,
+          },
+          profileUpdates: { calorieBudget: cappedBudget, goalWarningIssuedAt: undefined, goalWarningReason: undefined, goalAutoCapped: true },
+        };
+      } else {
+        const elapsedDays = daysBetween(profile.goalSetDate || today, today);
+        const remainingChange = profile.goal === 'bulk'
+          ? (profile.targetWeight || profile.weight) - profile.weight
+          : profile.weight - (profile.targetWeight || profile.weight);
+        const style = (profile.goal === 'bulk' ? profile.bulkStyle : profile.cutStyle) || 'lean';
+        const { max: safeMax } = getSafeRateRange(profile.goal as 'bulk' | 'cut', style);
+        const neededDays = (remainingChange * 7700) / safeMax;
+        const newTargetMonths = Math.max(1, Math.ceil((elapsedDays + neededDays) / 30.4375));
+        return {
+          warning: null,
+          autoCorrection: {
+            id: `goal-safety-autoextend-${today}`, date: today, type: 'goal-safety',
+            title: '🛡️ Timeline Auto-Extended',
+            body: `You didn't change anything after the warning, so we pushed your timeline to ${newTargetMonths} months — the earliest date you can still hit safely from here.`,
+            details: `Previous timeline: ${profile.targetMonths} months from ${profile.goalSetDate}. Recalculated from the remaining ${remainingChange.toFixed(1)}kg at the safe max rate for a ${style} ${profile.goal}.`,
+          },
+          profileUpdates: { targetMonths: newTargetMonths, goalWarningIssuedAt: undefined, goalWarningReason: undefined, goalAutoCapped: true },
+        };
+      }
+    }
+  }
+
+  return noop;
 }

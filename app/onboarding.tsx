@@ -6,7 +6,7 @@ import {
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import { useStore, Profile } from '../src/store';
-import { calculateDynamicSurplus } from '../src/lib/brain';
+import { calculateDynamicSurplus, calculateDynamicDeficit } from '../src/lib/planning';
 import SquircleButton from '../src/components/SquircleButton';
 import GlassCard from '../src/components/GlassCard';
 import { router } from 'expo-router';
@@ -45,6 +45,7 @@ export default function OnboardingScreen() {
   // Goal
   const [goal, setGoal] = useState<'bulk' | 'cut' | 'maintain'>('bulk');
   const [bulkStyle, setBulkStyle] = useState<'lean' | 'aggressive'>('lean');
+  const [cutStyle, setCutStyle] = useState<'lean' | 'aggressive'>('lean');
 
   // Timeline
   const [targetWeight, setTargetWeight] = useState('');
@@ -87,15 +88,7 @@ export default function OnboardingScreen() {
     if (goal === 'bulk') {
       surplus = calculateDynamicSurplus(w, parseFloat(targetWeight) || w, parseInt(targetMonths) || 0, bulkStyle);
     } else if (goal === 'cut') {
-      const wToLose = w - (parseFloat(targetWeight) || w);
-      const totalDays = (parseInt(targetMonths) || 0) * 30.4375;
-      if (wToLose > 0 && totalDays > 0) {
-         let def = (wToLose * 7700) / totalDays;
-         surplus = -Math.max(250, Math.min(def, 1000));
-         surplus = Math.round(surplus);
-      } else {
-         surplus = -500;
-      }
+      surplus = -calculateDynamicDeficit(w, parseFloat(targetWeight) || w, parseInt(targetMonths) || 0, cutStyle);
     }
 
     const calorieBudget = tdee + surplus;
@@ -115,7 +108,7 @@ export default function OnboardingScreen() {
     const carbs = Math.max(0, Math.round(carbCals / 4));
 
     return { bmr: Math.round(bmr), tdee, calorieBudget, protein, fat, carbs, surplus, proteinMult };
-  }, [height, weight, age, bodyFat, sex, intensity, goal, bulkStyle, targetWeight, targetMonths]);
+  }, [height, weight, age, bodyFat, sex, intensity, goal, bulkStyle, cutStyle, targetWeight, targetMonths]);
 
   // ——— Goal Feasibility Warnings ———
   const feasibilityWarnings = useMemo(() => {
@@ -154,9 +147,10 @@ export default function OnboardingScreen() {
 
     const profile: Profile = {
       height: h, weight: w, age: a, sex,
-      trainingDays, intensity, goal, bulkStyle,
+      trainingDays, intensity, goal, bulkStyle, cutStyle,
       targetWeight: parseFloat(targetWeight) || undefined,
       targetMonths: parseInt(targetMonths) || undefined,
+      goalSetDate: new Date().toISOString().split('T')[0],
       bmr: calcMacros.bmr, tdee: calcMacros.tdee, calorieBudget: calcMacros.calorieBudget,
       protein: calcMacros.protein, fat: calcMacros.fat, carbs: calcMacros.carbs,
       onboardingComplete: true,
@@ -286,6 +280,18 @@ export default function OnboardingScreen() {
               { label: 'Aggressive (+500)', value: 'aggressive', icon: '🚀' },
             ],
             bulkStyle, setBulkStyle
+          )}
+        </>
+      )}
+      {goal === 'cut' && (
+        <>
+          <Text style={[styles.inputLabel, { marginTop: Spacing.lg }]}>Cut Style</Text>
+          {renderChoice(
+            [
+              { label: 'Lean (-400)', value: 'lean', icon: '🐢' },
+              { label: 'Aggressive (-750)', value: 'aggressive', icon: '🔥' },
+            ],
+            cutStyle, setCutStyle
           )}
         </>
       )}

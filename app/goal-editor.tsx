@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { useStore } from '../src/store';
-import { calculatePlan, Intensity, Goal, BulkStyle } from '../src/lib/planning';
+import { calculatePlan, Intensity, Goal, BulkStyle, CutStyle } from '../src/lib/planning';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import SquircleButton from '../src/components/SquircleButton';
@@ -23,6 +23,7 @@ export default function GoalEditorScreen() {
 
   const [goal, setGoal] = useState<Goal>(profile?.goal || 'maintain');
   const [bulkStyle, setBulkStyle] = useState<BulkStyle>(profile?.bulkStyle || 'lean');
+  const [cutStyle, setCutStyle] = useState<CutStyle>(profile?.cutStyle || 'lean');
   const [targetWeight, setTargetWeight] = useState(profile?.targetWeight?.toString() || '');
   const [targetMonths, setTargetMonths] = useState(profile?.targetMonths?.toString() || '6');
   const [trainingDays, setTrainingDays] = useState(profile?.trainingDays || 4);
@@ -33,21 +34,31 @@ export default function GoalEditorScreen() {
     if (!profile) return null;
     return calculatePlan({
       height: profile.height, weight: profile.weight, age: profile.age, sex: profile.sex,
-      intensity, goal, bulkStyle, targetWeight: parseFloat(targetWeight) || undefined, targetMonths: parseInt(targetMonths) || undefined,
+      intensity, goal, bulkStyle, cutStyle, targetWeight: parseFloat(targetWeight) || undefined, targetMonths: parseInt(targetMonths) || undefined,
     });
-  }, [profile, goal, bulkStyle, targetWeight, targetMonths, intensity]);
+  }, [profile, goal, bulkStyle, cutStyle, targetWeight, targetMonths, intensity]);
 
   const save = async () => {
     if (!profile || !preview) return;
     setSaving(true);
+    const today = new Date().toISOString().split('T')[0];
     await setProfile({
       ...profile,
       goal, bulkStyle: goal === 'bulk' ? bulkStyle : profile.bulkStyle,
+      cutStyle: goal === 'cut' ? cutStyle : profile.cutStyle,
       targetWeight: parseFloat(targetWeight) || undefined,
       targetMonths: parseInt(targetMonths) || undefined,
+      // Resets the clock the behind-schedule check measures against — the
+      // user just set a fresh timeline, so "elapsed since goal was set" starts over.
+      goalSetDate: today,
       trainingDays, intensity,
       bmr: preview.bmr, tdee: preview.tdee, calorieBudget: preview.calorieBudget,
       protein: preview.protein, fat: preview.fat, carbs: preview.carbs,
+      // A manual edit cancels any pending goal-safety warning — the user just
+      // acted, so there's nothing left for the brain to auto-correct.
+      lastManualPlanEditDate: today,
+      goalWarningIssuedAt: undefined,
+      goalWarningReason: undefined,
     });
     setSaving(false);
     Alert.alert('✅ Goal updated', `New daily budget: ${preview.calorieBudget} kcal`, [{ text: 'OK', onPress: () => router.back() }]);
@@ -82,6 +93,17 @@ export default function GoalEditorScreen() {
             <>
               <Text style={[styles.label, { marginTop: Spacing.md }]}>Bulk Style</Text>
               {choice([{ label: '🐢 Lean', value: 'lean' }, { label: '🚀 Aggressive', value: 'aggressive' }], bulkStyle, setBulkStyle)}
+            </>
+          )}
+          {goal === 'cut' && (
+            <>
+              <Text style={[styles.label, { marginTop: Spacing.md }]}>Cut Style</Text>
+              {choice([{ label: '🐢 Lean', value: 'lean' }, { label: '🔥 Aggressive', value: 'aggressive' }], cutStyle, setCutStyle)}
+              <Text style={styles.styleHint}>
+                {cutStyle === 'aggressive'
+                  ? 'Faster fat loss, bigger deficit (up to 1000 kcal/day) — more muscle-loss risk.'
+                  : 'Slower, muscle-sparing fat loss (250-500 kcal/day deficit).'}
+              </Text>
             </>
           )}
         </GlassCard>
@@ -143,6 +165,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   choiceBtnActive: { borderColor: Colors.accent, backgroundColor: Colors.accentDim },
   choiceText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
   choiceTextActive: { color: Colors.accent },
+  styleHint: { color: Colors.textMuted, fontSize: FontSize.xs, marginTop: Spacing.sm, lineHeight: 16 },
   dayRow: { flexDirection: 'row', gap: 8 },
   dayBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
   dayBtnActive: { backgroundColor: Colors.accentDim, borderColor: Colors.accent },

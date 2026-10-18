@@ -5,7 +5,7 @@ import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
-import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, calculateDynamicSurplus } from '../../src/lib/brain';
+import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety } from '../../src/lib/brain';
 import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend } from '../../src/lib/expenditure';
 import { useStore } from '../../src/store';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
@@ -32,14 +32,16 @@ export default function DashboardScreen() {
 
   const [graphRange, setGraphRange] = React.useState<'1W' | '1M' | '6M' | '1Y' | 'All'>('1M');
   const [showExpInfo, setShowExpInfo] = React.useState(false);
+  const [expandedInsightId, setExpandedInsightId] = React.useState<string | null>(null);
 
   useEffect(() => {
     if (!profile || dailyLogs.length < 3) return;
 
     let profileUpdates: Partial<typeof profile> = {};
     let shouldUpdateProfile = false;
+    let targetsRecomputedThisRun = false;
 
-    // Day 7 TDEE Metamorphosis (firstWeekLockout)
+    // Day 7: first real measurement, unlocks the rest of the system.
     if (dailyLogs.length >= 7 && !profile.firstWeekLockout) {
       const firstWeek = dailyLogs.slice(0, 7);
       const validCals = firstWeek.filter(l => l.calories > 0);
@@ -51,60 +53,47 @@ export default function DashboardScreen() {
          const totalCals = validCals.reduce((s, l) => s + l.calories, 0);
          const days = validCals.length;
          const trueTDEE = Math.round((totalCals - (weightDelta * 7700)) / days);
-         
+
+         const recomputed = recomputeTargets(profile, trueTDEE, epochSnapshots.length);
          profileUpdates.firstWeekLockout = true;
-         profileUpdates.learnedExpenditure = trueTDEE;
+         profileUpdates.learnedExpenditure = recomputed.tdee;
+         profileUpdates.calorieBudget = recomputed.calorieBudget;
+         profileUpdates.protein = recomputed.protein;
+         profileUpdates.fat = recomputed.fat;
+         profileUpdates.carbs = recomputed.carbs;
          shouldUpdateProfile = true;
+         targetsRecomputedThisRun = true;
       }
     }
 
-    // Day 21 Master Handler State Synchronization
+    // Every 21 days: the structural block review (quality score, strategy
+    // insight) — still feeds the SAME recomputeTargets path as everything
+    // else now, instead of its own separate ad hoc rewrite.
+    let latestEpoch = epochSnapshots.length ? epochSnapshots[epochSnapshots.length - 1] : null;
     if (dailyLogs.length >= 21) {
       const evalRes = evaluateEpoch(dailyLogs, workoutLogs, profile);
       if (evalRes && !epochSnapshots.some(e => e.id === evalRes.snapshot.id)) {
         addEpochSnapshot(evalRes.snapshot);
+        latestEpoch = evalRes.snapshot;
         if (evalRes.hardBaselineLock) {
           const { snapshot, hardBaselineLock } = evalRes;
           const strategyInsight = getNextBlockStrategy(snapshot);
+          const recomputed = recomputeTargets(profile, hardBaselineLock, epochSnapshots.length + 1);
 
-          let newDailyCalorieTarget = hardBaselineLock;
-          if (profile.goal === 'bulk') {
-            const currentWeight = dailyLogs[dailyLogs.length - 1]?.weight || profile.weight;
-            const dynamicSurplus = calculateDynamicSurplus(
-              currentWeight,
-              profile.targetWeight || currentWeight,
-              profile.targetMonths || 0,
-              profile.bulkStyle || 'lean'
-            );
-            newDailyCalorieTarget += dynamicSurplus;
-          } else if (profile.goal === 'cut') {
-            const currentWeight = dailyLogs[dailyLogs.length - 1]?.weight || profile.weight;
-            const wToLose = currentWeight - (profile.targetWeight || currentWeight);
-            const totalDays = (profile.targetMonths || 0) * 30.4375;
-            if (wToLose > 0 && totalDays > 0) {
-               let def = (wToLose * 7700) / totalDays;
-               newDailyCalorieTarget -= Math.max(250, Math.min(def, 1000));
-            } else {
-               newDailyCalorieTarget -= 500;
-            }
-          }
+          let calorieBudget = recomputed.calorieBudget;
+          if (strategyInsight?.title.includes('Dirty Bulk Warning')) calorieBudget -= 200;
+          if (strategyInsight?.title.includes('Stagnant Strength')) calorieBudget += 150;
+          if (strategyInsight?.title.includes('EMERGENCY MUSCLE SPARING')) calorieBudget = recomputed.calorieBudget; // drop back to the plain recompute
 
-          if (strategyInsight?.title.includes('Dirty Bulk Warning')) {
-            newDailyCalorieTarget -= 200; // Auto-restrict 200 kcal strictly from dietary fats
-          }
-          if (strategyInsight?.title.includes('Stagnant Strength')) {
-            newDailyCalorieTarget += 150; // Auto-bump 150 kcal for glycogen replenishment
-          }
-          if (strategyInsight?.title.includes('EMERGENCY MUSCLE SPARING')) {
-            newDailyCalorieTarget = hardBaselineLock; // Drop back to hard maintenance immediately
-          }
-
-          profileUpdates.learnedExpenditure = hardBaselineLock;
-          profileUpdates.calorieBudget = Math.round(newDailyCalorieTarget);
+          profileUpdates.learnedExpenditure = recomputed.tdee;
+          profileUpdates.calorieBudget = Math.round(calorieBudget);
           profileUpdates.protein = strategyInsight?.title.includes('EMERGENCY MUSCLE SPARING')
             ? Math.round(profile.weight * 2.6)
-            : Math.round(profile.weight * (profile.goal === 'cut' ? 2.4 : 2.0));
+            : recomputed.protein;
+          profileUpdates.fat = recomputed.fat;
+          profileUpdates.carbs = recomputed.carbs;
           shouldUpdateProfile = true;
+          targetsRecomputedThisRun = true;
         }
       }
     }
@@ -114,10 +103,26 @@ export default function DashboardScreen() {
       if (ins) addInsight(ins);
     }
 
-    // Truth check updates
+    // Metabolic Mirror — now runs the SAME recompute path on every change,
+    // not just at day-7/day-21. This is what makes the target move
+    // continuously instead of sitting frozen for ~3 weeks at a time.
     const truth = runTruthCheck(dailyLogs, profile);
-    if (truth && truth.delta !== 0 && !shouldUpdateProfile) {
-      profileUpdates.learnedExpenditure = truth.newExpenditure;
+    if (truth && truth.delta !== 0 && !targetsRecomputedThisRun) {
+      const recomputed = recomputeTargets(profile, truth.newExpenditure, epochSnapshots.length);
+      profileUpdates.learnedExpenditure = recomputed.tdee;
+      profileUpdates.calorieBudget = recomputed.calorieBudget;
+      profileUpdates.protein = recomputed.protein;
+      profileUpdates.fat = recomputed.fat;
+      profileUpdates.carbs = recomputed.carbs;
+      shouldUpdateProfile = true;
+    }
+
+    // Goal safety rail — warn, then auto-correct if ignored for 7 days.
+    const safety = checkGoalSafety({ ...profile, ...profileUpdates }, latestEpoch);
+    if (safety.warning) addInsight(safety.warning);
+    if (safety.autoCorrection) addInsight(safety.autoCorrection);
+    if (Object.keys(safety.profileUpdates).length > 0) {
+      profileUpdates = { ...profileUpdates, ...safety.profileUpdates };
       shouldUpdateProfile = true;
     }
 
@@ -151,6 +156,7 @@ export default function DashboardScreen() {
     nutrient: { bg: Colors.successDim, border: Colors.success, icon: '🥗' },
     performance: { bg: Colors.accentDim, border: Colors.accentSecondary, icon: '⚡' },
     suggestion: { bg: Colors.accentDim, border: Colors.accent, icon: '💡' },
+    'goal-safety': { bg: Colors.dangerDim, border: Colors.danger, icon: '🛡️' },
   };
 
   // Body Composition Audit Logic
@@ -420,6 +426,18 @@ export default function DashboardScreen() {
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.insightBody}>{insight.body}</Text>
+                {insight.details && (
+                  <>
+                    <TouchableOpacity onPress={() => setExpandedInsightId(expandedInsightId === insight.id ? null : insight.id)}>
+                      <Text style={[styles.insightWhyToggle, { color: colors.border }]}>
+                        {expandedInsightId === insight.id ? 'Hide details ▲' : 'Why? ▼'}
+                      </Text>
+                    </TouchableOpacity>
+                    {expandedInsightId === insight.id && (
+                      <Text style={styles.insightDetails}>{insight.details}</Text>
+                    )}
+                  </>
+                )}
               </View>
             );
           })}
@@ -613,6 +631,8 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   dismissBtn: { width: 24, height: 24, borderRadius: 12, backgroundColor: Colors.cardFill, alignItems: 'center', justifyContent: 'center' },
   dismissText: { color: Colors.textMuted, fontSize: 11, fontWeight: '700' },
   insightBody: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 20 },
+  insightWhyToggle: { fontSize: FontSize.xs, fontWeight: '700', marginTop: 8 },
+  insightDetails: { color: Colors.textMuted, fontSize: FontSize.xs, lineHeight: 18, marginTop: 6, fontStyle: 'italic' },
 
   statRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm },
 

@@ -39,6 +39,17 @@ const EXTRA_MICROS = [
   { key: 'selenium', label: 'Selen.', unit: 'mcg', target: 55 },
   { key: 'manganese', label: 'Mangan.', unit: 'mg', target: 2.3 },
   { key: 'molybdenum', label: 'Molyb.', unit: 'mcg', target: 45 },
+  // Fat-quality + the rest of what DIET.md tracks that a single "fat" total can't show.
+  // For sat/trans fat the "target" is really a ceiling (stay under), not a goal to hit —
+  // same progress-bar mechanic, just read as "% of your cap used" instead of "% reached".
+  { key: 'satFat', label: 'Sat Fat', unit: 'g', target: 33 },
+  { key: 'monoFat', label: 'MUFA', unit: 'g', target: 25 },
+  { key: 'polyFat', label: 'PUFA', unit: 'g', target: 15 },
+  { key: 'transFat', label: 'Trans', unit: 'g', target: 0.1 },
+  { key: 'omega3', label: 'Omega-3', unit: 'g', target: 1 },
+  { key: 'choline', label: 'Choline', unit: 'mg', target: 550 },
+  { key: 'iodine', label: 'Iodine', unit: 'mcg', target: 150 },
+  { key: 'addedSugar', label: 'Add.Sugar', unit: 'g', target: 25 },
 ];
 
 type TimeRange = '1W' | '1M' | '3M';
@@ -67,26 +78,28 @@ export default function LogScreen() {
   // Active section
   const [activeSection, setActiveSection] = useState<LogSection>('budget');
 
-  // ——— Weight popup (every 2 days) ———
+  // ——— Weight + body fat popup — Mon/Wed/Fri (3x/week), not a rolling timer ———
   const [showWeightPopup, setShowWeightPopup] = useState(false);
   const [popupWeight, setPopupWeight] = useState('');
+  const [popupBodyFat, setPopupBodyFat] = useState('');
 
   useEffect(() => {
     if (!profile) return;
-    const last = profile.lastWeightPromptDate;
-    if (!last) { setShowWeightPopup(true); return; }
-    const daysSince = Math.floor(
-      (new Date(today).getTime() - new Date(last).getTime()) / (1000 * 60 * 60 * 24)
-    );
-    if (daysSince >= 2 && !todayLog.weight) setShowWeightPopup(true);
-  }, [profile, today]);
+    const dow = new Date(today).getDay(); // 0=Sun ... 1=Mon, 3=Wed, 5=Fri
+    const isWeighInDay = dow === 1 || dow === 3 || dow === 5;
+    if (isWeighInDay && profile.lastWeightPromptDate !== today && !todayLog.weight) {
+      setShowWeightPopup(true);
+    }
+  }, [profile, today, todayLog.weight]);
 
   const submitWeight = async () => {
     const w = parseFloat(popupWeight);
+    const bf = parseFloat(popupBodyFat);
     if (!w || !profile) { setShowWeightPopup(false); return; }
-    await updateDailyLog(today, { weight: w });
+    await updateDailyLog(today, { weight: w, bodyFat: !isNaN(bf) && bf > 0 ? bf : todayLog.bodyFat });
     await setProfile({ ...profile, lastWeightPromptDate: today });
     setShowWeightPopup(false);
+    setPopupBodyFat('');
   };
 
   const skipWeight = async () => {
@@ -619,7 +632,7 @@ export default function LogScreen() {
         <View style={styles.modalOverlay}>
           <GlassCard glow style={styles.weightCard}>
             <Text style={styles.weightTitle}>⚖️ Weigh-In Time!</Text>
-            <Text style={styles.weightDesc}>Log your weight every 2 days to keep the brain accurate.</Text>
+            <Text style={styles.weightDesc}>Mon/Wed/Fri — log your weight (and body fat %, if you've got a reading) to keep the brain accurate.</Text>
             <TextInput
               style={[styles.input, styles.weightInput]}
               value={popupWeight} onChangeText={setPopupWeight}
@@ -627,6 +640,12 @@ export default function LogScreen() {
               placeholderTextColor={Colors.textMuted} autoFocus
             />
             <Text style={styles.weightUnit}>kg</Text>
+            <TextInput
+              style={[styles.input, styles.weightInput, { marginTop: Spacing.sm }]}
+              value={popupBodyFat} onChangeText={setPopupBodyFat}
+              keyboardType="numeric" placeholder="Body fat % (optional)"
+              placeholderTextColor={Colors.textMuted}
+            />
             <View style={styles.weightActions}>
               <TouchableOpacity style={styles.skipBtn} onPress={skipWeight}>
                 <Text style={styles.skipText}>Skip</Text>

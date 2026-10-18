@@ -1,11 +1,14 @@
 // Shared BMR/TDEE/macro math — the same formulas onboarding.tsx uses,
-// extracted so the Settings -> Goal editor can recompute a profile's targets
-// without duplicating (and risking drifting from) the onboarding logic.
-import { calculateDynamicSurplus } from './brain';
+// extracted so the Settings -> Goal editor (and brain.ts's continuous
+// recomputeTargets) can recompute a profile's targets without duplicating
+// (and risking drifting from) the onboarding logic. calculateDynamicSurplus/
+// Deficit live here (not brain.ts) specifically so brain.ts can import
+// calculatePlan from this file without a circular import.
 
 export type Intensity = 'sedentary' | 'light' | 'moderate' | 'very_active' | 'extra_active';
 export type Goal = 'bulk' | 'cut' | 'maintain';
 export type BulkStyle = 'lean' | 'aggressive';
+export type CutStyle = 'lean' | 'aggressive';
 
 export const ACTIVITY_MULT: Record<Intensity, number> = {
   sedentary: 1.2,
@@ -24,6 +27,7 @@ export interface PlanInput {
   intensity: Intensity;
   goal: Goal;
   bulkStyle?: BulkStyle;
+  cutStyle?: CutStyle;
   targetWeight?: number;
   targetMonths?: number;
 }
@@ -38,7 +42,7 @@ export interface PlanResult {
 }
 
 export function calculatePlan(input: PlanInput): PlanResult {
-  const { height: h, weight: w, age: a, sex, bodyFat, intensity, goal, bulkStyle, targetWeight, targetMonths } = input;
+  const { height: h, weight: w, age: a, sex, bodyFat, intensity, goal, bulkStyle, cutStyle, targetWeight, targetMonths } = input;
 
   let bmr = 0;
   if (bodyFat != null && bodyFat > 0 && bodyFat < 100) {
@@ -54,15 +58,7 @@ export function calculatePlan(input: PlanInput): PlanResult {
   if (goal === 'bulk') {
     surplus = calculateDynamicSurplus(w, targetWeight || w, targetMonths || 0, bulkStyle || 'lean');
   } else if (goal === 'cut') {
-    const wToLose = w - (targetWeight || w);
-    const totalDays = (targetMonths || 0) * 30.4375;
-    if (wToLose > 0 && totalDays > 0) {
-      const def = (wToLose * 7700) / totalDays;
-      surplus = -Math.max(250, Math.min(def, 1000));
-      surplus = Math.round(surplus);
-    } else {
-      surplus = -500;
-    }
+    surplus = -calculateDynamicDeficit(w, targetWeight || w, targetMonths || 0, cutStyle || 'lean');
   }
 
   const calorieBudget = tdee + surplus;
@@ -79,4 +75,58 @@ export function calculatePlan(input: PlanInput): PlanResult {
   const carbs = Math.max(0, Math.round(carbCals / 4));
 
   return { bmr: Math.round(bmr), tdee, calorieBudget, protein, fat, carbs };
+}
+
+/** Single source of truth for the safe min/max daily surplus (bulk) or
+ *  deficit (cut) magnitude for a given style — also used by brain.ts's
+ *  checkGoalSafety to know what "safe" means without duplicating the numbers. */
+export function getSafeRateRange(goal: 'bulk' | 'cut', style: 'lean' | 'aggressive'): { min: number; max: number } {
+  if (goal === 'bulk') return style === 'aggressive' ? { min: 300, max: 600 } : { min: 150, max: 350 };
+  return style === 'aggressive' ? { min: 500, max: 1000 } : { min: 250, max: 500 };
+}
+
+export function calculateDynamicSurplus(
+  currentWeight: number,
+  targetWeight: number,
+  targetMonths: number,
+  bulkStyle: BulkStyle
+): number {
+  const weightToGain = targetWeight - currentWeight;
+  const totalDays = targetMonths * 30.4375;
+  const { min, max } = getSafeRateRange('bulk', bulkStyle);
+
+  if (!targetMonths || targetMonths <= 0 || weightToGain <= 0) {
+    return bulkStyle === 'aggressive' ? 500 : 250;
+  }
+
+  // Core Thermodynamic Formula (7700 kcal per 1kg body mass)
+  const calculatedSurplus = (weightToGain * 7700) / totalDays;
+
+  return Math.round(Math.max(min, Math.min(calculatedSurplus, max)));
+}
+
+/**
+ * Same idea as calculateDynamicSurplus, mirrored for cuts — previously cuts
+ * had one undifferentiated 250-1000 kcal deficit range regardless of pace.
+ * Lean = muscle-sparing, slower. Aggressive = faster fat loss, more muscle-
+ * loss risk accepted. Returns a POSITIVE number (the deficit magnitude) —
+ * callers subtract it from TDEE.
+ */
+export function calculateDynamicDeficit(
+  currentWeight: number,
+  targetWeight: number,
+  targetMonths: number,
+  cutStyle: CutStyle
+): number {
+  const weightToLose = currentWeight - targetWeight;
+  const totalDays = targetMonths * 30.4375;
+  const { min, max } = getSafeRateRange('cut', cutStyle);
+
+  if (!targetMonths || targetMonths <= 0 || weightToLose <= 0) {
+    return cutStyle === 'aggressive' ? 750 : 400;
+  }
+
+  const calculatedDeficit = (weightToLose * 7700) / totalDays;
+
+  return Math.round(Math.max(min, Math.min(calculatedDeficit, max)));
 }

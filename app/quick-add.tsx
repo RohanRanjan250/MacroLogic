@@ -16,6 +16,7 @@ const EXTRA_MICRO_KEYS = [
   'vitaminB1', 'vitaminB2', 'vitaminB3', 'vitaminB5', 'vitaminB6', 'biotin', 'folicAcid',
   'vitaminD2', 'vitaminE', 'vitaminK1', 'zinc', 'magnesium', 'phosphorus', 'copper',
   'potassium', 'chromium', 'selenium', 'manganese', 'molybdenum',
+  'satFat', 'monoFat', 'polyFat', 'transFat', 'omega3', 'choline', 'iodine', 'addedSugar',
 ] as const;
 
 function recalcTotals(entries: FoodEntry[]) {
