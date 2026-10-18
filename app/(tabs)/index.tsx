@@ -9,6 +9,7 @@ import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
 import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety } from '../../src/lib/brain';
 import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend, getBodyFatTrend } from '../../src/lib/expenditure';
+import { readLatestBodyComposition } from '../../src/lib/health';
 import { useStore } from '../../src/store';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 import { useThemeColors } from '../../src/themeContext';
@@ -210,6 +211,35 @@ export default function DashboardScreen() {
 
   const [inputFat, setInputFat] = React.useState('');
   const [inputMuscle, setInputMuscle] = React.useState('');
+  const [bodyFatFromHealth, setBodyFatFromHealth] = React.useState(false);
+  const [healthSyncChecked, setHealthSyncChecked] = React.useState(false);
+
+  // If Health Connect/Apple Health is linked, try to auto-fill body fat %
+  // the moment this card becomes relevant — so most of the time the user
+  // only has to type in the one field that never comes through a health
+  // store anyway (skeletal muscle mass).
+  const attemptHealthSync = React.useCallback(async () => {
+    if (!profile?.healthSyncEnabled) return;
+    const reading = await readLatestBodyComposition();
+    if (reading.bodyFat != null) {
+      setInputFat(String(reading.bodyFat));
+      setBodyFatFromHealth(true);
+    }
+  }, [profile?.healthSyncEnabled]);
+
+  React.useEffect(() => {
+    if (needsPassiveComp && !healthSyncChecked) {
+      setHealthSyncChecked(true);
+      attemptHealthSync();
+    }
+  }, [needsPassiveComp, healthSyncChecked, attemptHealthSync]);
+
+  const [showSegmental, setShowSegmental] = React.useState(false);
+  const [segRightArm, setSegRightArm] = React.useState('');
+  const [segLeftArm, setSegLeftArm] = React.useState('');
+  const [segTrunk, setSegTrunk] = React.useState('');
+  const [segRightLeg, setSegRightLeg] = React.useState('');
+  const [segLeftLeg, setSegLeftLeg] = React.useState('');
 
   const submitBodyComp = async () => {
     const bf = parseFloat(inputFat);
@@ -237,9 +267,16 @@ export default function DashboardScreen() {
       });
     }
 
-    await updateDailyLog(today, { bodyFat: bf, muscleMass: smm });
+    const segValues = [segRightArm, segLeftArm, segTrunk, segRightLeg, segLeftLeg].map(parseFloat);
+    const segmentalFat = segValues.every(v => !isNaN(v))
+      ? { rightArm: segValues[0], leftArm: segValues[1], trunk: segValues[2], rightLeg: segValues[3], leftLeg: segValues[4] }
+      : undefined;
+
+    await updateDailyLog(today, { bodyFat: bf, muscleMass: smm, ...(segmentalFat ? { segmentalFat } : {}) });
     setInputFat('');
     setInputMuscle('');
+    setBodyFatFromHealth(false);
+    setSegRightArm(''); setSegLeftArm(''); setSegTrunk(''); setSegRightLeg(''); setSegLeftLeg('');
   };
 
   // Week-range history — groups days into Mon-Sun weeks (earliest log, or ~12
@@ -345,14 +382,20 @@ export default function DashboardScreen() {
           <Text style={{ color: Colors.textSecondary, fontSize: 13, marginBottom: Spacing.md }}>
             {needsMandatoryComp ? "MANDATORY LOG REQUIRED. Please enter your Body Fat % and Skeletal Muscle Mass before accessing insights." : "It's been 7 days! Log your body composition."}
           </Text>
-          <View style={{ flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.md }}>
+
+          {bodyFatFromHealth && (
+            <Text style={{ color: Colors.success, fontSize: 12, fontWeight: '700', marginBottom: Spacing.sm }}>
+              Body Fat % synced from Health — edit it below if you took a newer reading.
+            </Text>
+          )}
+          <View style={{ flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.sm }}>
             <TextInput
               style={[styles.input, { flex: 1 }]}
               placeholder="Body Fat %"
               placeholderTextColor={Colors.textMuted}
               keyboardType="numeric"
               value={inputFat}
-              onChangeText={setInputFat}
+              onChangeText={t => { setInputFat(t); setBodyFatFromHealth(false); }}
             />
             <TextInput
               style={[styles.input, { flex: 1 }]}
@@ -363,6 +406,34 @@ export default function DashboardScreen() {
               onChangeText={setInputMuscle}
             />
           </View>
+          {profile?.healthSyncEnabled && (
+            <TouchableOpacity onPress={attemptHealthSync} style={{ marginBottom: Spacing.md }}>
+              <Text style={{ color: Colors.accent, fontSize: 12, fontWeight: '700' }}>Measure & Sync from Health</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity onPress={() => setShowSegmental(v => !v)} style={{ marginBottom: Spacing.sm }}>
+            <Text style={{ color: Colors.textSecondary, fontSize: 12, fontWeight: '700' }}>
+              {showSegmental ? 'Hide regional breakdown ▲' : 'Add regional breakdown (optional) ▼'}
+            </Text>
+          </TouchableOpacity>
+          {showSegmental && (
+            <View style={{ marginBottom: Spacing.md }}>
+              <Text style={{ color: Colors.textMuted, fontSize: 11, marginBottom: Spacing.sm }}>
+                From your InBody printout's per-body-part fat %. Fill in all five to track which region is changing fastest.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm }}>
+                <TextInput style={[styles.input, { flex: 1 }]} placeholder="Right Arm %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segRightArm} onChangeText={setSegRightArm} />
+                <TextInput style={[styles.input, { flex: 1 }]} placeholder="Left Arm %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segLeftArm} onChangeText={setSegLeftArm} />
+              </View>
+              <TextInput style={[styles.input, { marginBottom: Spacing.sm }]} placeholder="Trunk %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segTrunk} onChangeText={setSegTrunk} />
+              <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                <TextInput style={[styles.input, { flex: 1 }]} placeholder="Right Leg %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segRightLeg} onChangeText={setSegRightLeg} />
+                <TextInput style={[styles.input, { flex: 1 }]} placeholder="Left Leg %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segLeftLeg} onChangeText={setSegLeftLeg} />
+              </View>
+            </View>
+          )}
+
           <SquircleButton title="Save Composition" onPress={submitBodyComp} variant={needsMandatoryComp ? 'danger' : 'primary'} />
         </GlassCard>
       )}

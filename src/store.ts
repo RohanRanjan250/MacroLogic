@@ -36,6 +36,8 @@ export interface Profile {
   goalWarningReason?: 'overeating' | 'behind_schedule'; // which check raised it — determines what auto-correcting means
   goalAutoCapped?: boolean; // true once the brain has auto-corrected an unsafe surplus/deficit or timeline
   lastManualPlanEditDate?: string; // stamped whenever the user edits goal/calories themselves — cancels a pending warning
+  // Health Connect (Android) / Apple Health (iOS) bridge — see src/lib/health.ts
+  healthSyncEnabled?: boolean;
 }
 
 export interface FoodEntry {
@@ -91,6 +93,10 @@ export interface DailyLog {
   weight?: number;
   bodyFat?: number;
   muscleMass?: number;
+  // Per-body-part fat % from an InBody-style segmental scan — optional, since
+  // most readings only give a whole-body bodyFat above. Lets the brain spot a
+  // single region trending up faster than the rest (see checkRegionalFatTrend).
+  segmentalFat?: { rightArm: number; leftArm: number; trunk: number; rightLeg: number; leftLeg: number };
   calories: number;
   protein: number;
   carbs: number;
@@ -143,6 +149,7 @@ export interface WorkoutSet {
   weight: number;
   reps: number;
   rpe: number;
+  side?: 'left' | 'right'; // only meaningful for unilateral exercises (see Exercise.isUnilateral)
 }
 
 export interface ExerciseLog {
@@ -223,7 +230,7 @@ export interface EpochSnapshot {
 export interface BrainInsight {
   id: string;
   date: string;
-  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion' | 'goal-safety';
+  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion' | 'goal-safety' | 'regional-fat' | 'imbalance';
   title: string;
   body: string; // short, plain-language — always shown
   details?: string; // the full numbers/reasoning — shown behind a "Why?" toggle

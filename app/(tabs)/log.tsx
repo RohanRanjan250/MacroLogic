@@ -12,6 +12,7 @@ import SquircleButton from '../../src/components/SquircleButton';
 import ProgressBar from '../../src/components/ProgressBar';
 import SmartTile from '../../src/components/SmartTile';
 import { estimateMacros } from '../../src/lib/gemini';
+import { readLatestBodyComposition } from '../../src/lib/health';
 import { LineChart } from 'react-native-chart-kit';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -84,6 +85,22 @@ export default function LogScreen() {
   const [showWeightPopup, setShowWeightPopup] = useState(false);
   const [popupWeight, setPopupWeight] = useState('');
   const [popupBodyFat, setPopupBodyFat] = useState('');
+  const [weightFromHealth, setWeightFromHealth] = useState(false);
+  const [bodyFatFromHealth, setBodyFatFromHealth] = useState(false);
+
+  const tryHealthSync = async () => {
+    if (!profile?.healthSyncEnabled) return false;
+    const reading = await readLatestBodyComposition();
+    if (reading.weight != null) { setPopupWeight(String(reading.weight)); setWeightFromHealth(true); }
+    if (reading.bodyFat != null) { setPopupBodyFat(String(reading.bodyFat)); setBodyFatFromHealth(true); }
+    // Both came through — save directly, no need to show the popup at all.
+    if (reading.weight != null && reading.bodyFat != null && profile) {
+      await updateDailyLog(today, { weight: reading.weight, bodyFat: reading.bodyFat });
+      await setProfile({ ...profile, lastWeightPromptDate: today });
+      return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
     if (!profile) return;
@@ -104,9 +121,12 @@ export default function LogScreen() {
 
     // Already handled (logged or explicitly skipped) earlier in this same window?
     const alreadyHandledThisWindow = profile.lastWeightPromptDate && profile.lastWeightPromptDate >= windowStartStr;
-    if (!alreadyHandledThisWindow && !todayLog.weight) {
-      setShowWeightPopup(true);
-    }
+    if (alreadyHandledThisWindow || todayLog.weight) return;
+
+    (async () => {
+      const autoSaved = await tryHealthSync();
+      if (!autoSaved) setShowWeightPopup(true);
+    })();
   }, [profile, today, todayLog.weight]);
 
   const submitWeight = async () => {
@@ -117,11 +137,15 @@ export default function LogScreen() {
     await setProfile({ ...profile, lastWeightPromptDate: today });
     setShowWeightPopup(false);
     setPopupBodyFat('');
+    setWeightFromHealth(false);
+    setBodyFatFromHealth(false);
   };
 
   const skipWeight = async () => {
     if (profile) await setProfile({ ...profile, lastWeightPromptDate: today });
     setShowWeightPopup(false);
+    setWeightFromHealth(false);
+    setBodyFatFromHealth(false);
   };
 
   // ——— Smart Tiles (with micro carry-over) ———
@@ -507,7 +531,7 @@ export default function LogScreen() {
               {aiResult.calcium > 0 && <Text style={styles.microTag}>Ca: {aiResult.calcium}mg</Text>}
             </View>
           ) : null}
-          <SquircleButton title="✅ Add to Today" variant="success" onPress={addAiResult} style={{ marginTop: Spacing.sm }} />
+          <SquircleButton title="Add to Today" variant="success" onPress={addAiResult} style={{ marginTop: Spacing.sm }} />
         </View>
       )}
     </GlassCard>
@@ -653,19 +677,29 @@ export default function LogScreen() {
           <GlassCard glow style={styles.weightCard}>
             <Text style={styles.weightTitle}>⚖️ Weigh-In Time!</Text>
             <Text style={styles.weightDesc}>About 3x a week — log your weight (and body fat %, if you've got a reading) to keep the brain accurate.</Text>
+            {(weightFromHealth || bodyFatFromHealth) && (
+              <Text style={{ color: Colors.success, fontSize: 12, fontWeight: '700', marginBottom: Spacing.sm }}>
+                {weightFromHealth && bodyFatFromHealth ? 'Weight & body fat synced from Health.' : weightFromHealth ? 'Weight synced from Health — add body fat if you have it.' : 'Body fat synced from Health — add your weight.'}
+              </Text>
+            )}
             <TextInput
               style={[styles.input, styles.weightInput]}
-              value={popupWeight} onChangeText={setPopupWeight}
+              value={popupWeight} onChangeText={t => { setPopupWeight(t); setWeightFromHealth(false); }}
               keyboardType="numeric" placeholder="e.g. 75.5"
-              placeholderTextColor={Colors.textMuted} autoFocus
+              placeholderTextColor={Colors.textMuted} autoFocus={!weightFromHealth}
             />
             <Text style={styles.weightUnit}>kg</Text>
             <TextInput
               style={[styles.input, styles.weightInput, { marginTop: Spacing.sm }]}
-              value={popupBodyFat} onChangeText={setPopupBodyFat}
+              value={popupBodyFat} onChangeText={t => { setPopupBodyFat(t); setBodyFatFromHealth(false); }}
               keyboardType="numeric" placeholder="Body fat % (optional)"
               placeholderTextColor={Colors.textMuted}
             />
+            {profile?.healthSyncEnabled && !(weightFromHealth && bodyFatFromHealth) && (
+              <TouchableOpacity onPress={tryHealthSync} style={{ marginTop: Spacing.sm }}>
+                <Text style={{ color: Colors.accent, fontSize: 12, fontWeight: '700' }}>Measure & Sync from Health</Text>
+              </TouchableOpacity>
+            )}
             <View style={styles.weightActions}>
               <TouchableOpacity style={styles.skipBtn} onPress={skipWeight}>
                 <Text style={styles.skipText}>Skip</Text>

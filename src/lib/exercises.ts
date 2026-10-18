@@ -3,6 +3,7 @@ export interface Exercise {
   name: string;
   category: 'push' | 'pull' | 'legs';
   muscleGroup: string;
+  isUnilateral?: boolean; // trained one side at a time — Gym screen shows separate L/R set rows for these
 }
 
 export const EXERCISES: Exercise[] = [
@@ -37,7 +38,7 @@ export const EXERCISES: Exercise[] = [
   { id: 'barbell_curl', name: 'Barbell Curl', category: 'pull', muscleGroup: 'Biceps' },
   { id: 'hammer_curl', name: 'Hammer Curl', category: 'pull', muscleGroup: 'Biceps' },
   { id: 'preacher_curl', name: 'Preacher Curl', category: 'pull', muscleGroup: 'Biceps' },
-  { id: 'concentration_curl', name: 'Concentration Curl', category: 'pull', muscleGroup: 'Biceps' },
+  { id: 'concentration_curl', name: 'Concentration Curl', category: 'pull', muscleGroup: 'Biceps', isUnilateral: true },
   { id: 'shrugs', name: 'Shrugs', category: 'pull', muscleGroup: 'Traps' },
 
   // ═══════════ LEGS ═══════════
@@ -48,11 +49,11 @@ export const EXERCISES: Exercise[] = [
   { id: 'rdl', name: 'Romanian Deadlift', category: 'legs', muscleGroup: 'Hamstrings' },
   { id: 'leg_curl', name: 'Leg Curl', category: 'legs', muscleGroup: 'Hamstrings' },
   { id: 'leg_extension', name: 'Leg Extension', category: 'legs', muscleGroup: 'Quads' },
-  { id: 'bulgarian_split', name: 'Bulgarian Split Squat', category: 'legs', muscleGroup: 'Quads/Glutes' },
+  { id: 'bulgarian_split', name: 'Bulgarian Split Squat', category: 'legs', muscleGroup: 'Quads/Glutes', isUnilateral: true },
   { id: 'calf_raise', name: 'Calf Raise', category: 'legs', muscleGroup: 'Calves' },
   { id: 'seated_calf', name: 'Seated Calf Raise', category: 'legs', muscleGroup: 'Calves' },
   { id: 'hip_thrust', name: 'Hip Thrust', category: 'legs', muscleGroup: 'Glutes' },
-  { id: 'lunges', name: 'Lunges', category: 'legs', muscleGroup: 'Quads' },
+  { id: 'lunges', name: 'Lunges', category: 'legs', muscleGroup: 'Quads', isUnilateral: true },
   { id: 'sumo_deadlift', name: 'Sumo Deadlift', category: 'legs', muscleGroup: 'Glutes/Hamstrings' },
   { id: 'goblet_squat', name: 'Goblet Squat', category: 'legs', muscleGroup: 'Quads' },
   { id: 'glute_bridge', name: 'Glute Bridge', category: 'legs', muscleGroup: 'Glutes' },
@@ -75,4 +76,35 @@ export function getExercisesByMuscle(category: 'push' | 'pull' | 'legs'): Map<st
     grouped.get(ex.muscleGroup)!.push(ex);
   }
   return grouped;
+}
+
+export type BodySegment = 'rightArm' | 'leftArm' | 'trunk' | 'rightLeg' | 'leftLeg';
+
+// Best-effort mapping from an InBody segment to the muscle groups in our own
+// catalog — arms/legs favor unilateral exercises first (they let someone
+// train the lagging side directly), trunk falls back to chest since the
+// catalog has no dedicated core category.
+export function getExercisesForSegment(segment: BodySegment): Exercise[] {
+  const filterByMuscle = (category: Exercise['category'], muscleSubstrings: string[]) =>
+    getExercisesByCategory(category).filter(e => muscleSubstrings.some(m => e.muscleGroup.includes(m)));
+
+  let matches: Exercise[];
+  switch (segment) {
+    case 'rightArm':
+    case 'leftArm':
+      matches = [...filterByMuscle('pull', ['Biceps']), ...filterByMuscle('push', ['Triceps'])];
+      break;
+    case 'rightLeg':
+    case 'leftLeg':
+      matches = filterByMuscle('legs', ['Quads', 'Hamstrings', 'Glutes']);
+      break;
+    case 'trunk':
+    default:
+      matches = filterByMuscle('push', ['Chest']);
+      break;
+  }
+
+  // Unilateral exercises first — they're the ones that actually let someone
+  // put extra work into one specific side.
+  return matches.sort((a, b) => (b.isUnilateral ? 1 : 0) - (a.isUnilateral ? 1 : 0));
 }

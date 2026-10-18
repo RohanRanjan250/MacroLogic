@@ -1,6 +1,7 @@
 import { DailyLog, WorkoutLog, Profile, BrainInsight, EpochSnapshot } from '../store';
 import { gaussianSmooth, getCreatineStreak } from './expenditure';
 import { calculatePlan, calculateDynamicSurplus, calculateDynamicDeficit, getSafeRateRange } from './planning';
+import { getExerciseById, getExercisesForSegment, BodySegment } from './exercises';
 
 function daysBetween(dateA: string, dateB: string): number {
   return Math.round((new Date(dateB).getTime() - new Date(dateA).getTime()) / 86400000);
@@ -759,7 +760,120 @@ export function generateInsights(
   // 6. Deep Recovery Fail-Safe
   insights.push(checkDeepRecovery(epochSnapshots));
 
+  // 7. Regional body-fat trend (needs 3+ InBody segmental readings)
+  insights.push(checkRegionalFatTrend(dailyLogs));
+
+  // 8. Left/right volume imbalance on unilateral exercises
+  insights.push(checkUnilateralImbalance(workoutLogs, dailyLogs));
+
   return insights.filter(Boolean);
+}
+
+const SEGMENT_LABELS: Record<BodySegment, string> = {
+  rightArm: 'right arm', leftArm: 'left arm', trunk: 'trunk', rightLeg: 'right leg', leftLeg: 'left leg',
+};
+
+/**
+ * Flags a single InBody segment (right/left arm, trunk, right/left leg)
+ * gaining fat clearly faster than the rest of the body, and recommends
+ * exercises for that region via getExercisesForSegment. Needs 3+ segmental
+ * readings — most people will only have these from occasional InBody scans,
+ * not every weigh-in, so this fires rarely by design.
+ */
+export function checkRegionalFatTrend(dailyLogs: DailyLog[]): BrainInsight | null {
+  const withSegmental = dailyLogs
+    .filter(l => l.segmentalFat)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (withSegmental.length < 3) return null;
+
+  const first = withSegmental[0].segmentalFat!;
+  const last = withSegmental[withSegmental.length - 1].segmentalFat!;
+  const segments: BodySegment[] = ['rightArm', 'leftArm', 'trunk', 'rightLeg', 'leftLeg'];
+  const deltas = segments.map(s => ({ segment: s, delta: last[s] - first[s] }));
+  const avgDelta = deltas.reduce((sum, d) => sum + d.delta, 0) / deltas.length;
+
+  const worst = deltas.reduce((a, b) => (b.delta > a.delta ? b : a));
+  // Needs to be rising faster than the whole-body average AND by a
+  // meaningful absolute amount — otherwise a flat/cutting body trips this on noise.
+  if (worst.delta - avgDelta < 0.5 || worst.delta < 0.5) return null;
+
+  const today = new Date().toISOString().split('T')[0];
+  const label = SEGMENT_LABELS[worst.segment];
+  const recs = getExercisesForSegment(worst.segment).slice(0, 3).map(e => e.name);
+
+  return {
+    id: `regional-fat-${worst.segment}-${today}`,
+    date: today,
+    type: 'regional-fat',
+    title: `Fat rising faster in your ${label}`,
+    body: `Your ${label} has gained ${worst.delta.toFixed(1)}pp of fat since your first segmental reading — faster than the rest of your body (+${avgDelta.toFixed(1)}pp average).${recs.length ? ` Try adding: ${recs.join(', ')}.` : ''}`,
+    details: `Comparing your first (${withSegmental[0].date}) and most recent (${withSegmental[withSegmental.length - 1].date}) InBody segmental readings. Whole-body average change across all 5 segments was +${avgDelta.toFixed(1)}pp; your ${label} moved +${worst.delta.toFixed(1)}pp over the same window.`,
+  };
+}
+
+/**
+ * Flags a unilateral exercise (lunges, Bulgarian split squat, concentration
+ * curl, etc.) where one side has logged clearly less total volume than the
+ * other across several sessions — and, if a recent InBody segmental reading
+ * is available, notes when that same side also carries more fat.
+ */
+export function checkUnilateralImbalance(workoutLogs: WorkoutLog[], dailyLogs: DailyLog[]): BrainInsight | null {
+  const bySide: Record<string, { left: number; right: number; sessions: Set<string> }> = {};
+
+  for (const w of workoutLogs) {
+    for (const ex of w.exercises) {
+      const def = getExerciseById(ex.exerciseId);
+      if (!def?.isUnilateral) continue;
+      if (!ex.sets.some(s => s.side)) continue;
+      const entry = bySide[ex.exerciseId] || (bySide[ex.exerciseId] = { left: 0, right: 0, sessions: new Set() });
+      for (const s of ex.sets) {
+        if (s.side === 'left') entry.left += s.weight * s.reps;
+        if (s.side === 'right') entry.right += s.weight * s.reps;
+      }
+      entry.sessions.add(w.date);
+    }
+  }
+
+  const today = new Date().toISOString().split('T')[0];
+  const latestSegmental = [...dailyLogs]
+    .filter(l => l.segmentalFat)
+    .sort((a, b) => b.date.localeCompare(a.date))[0]?.segmentalFat;
+
+  for (const [exerciseId, data] of Object.entries(bySide)) {
+    if (data.sessions.size < 3) continue;
+    const total = data.left + data.right;
+    if (total === 0) continue;
+    const diffPct = Math.abs(data.left - data.right) / total;
+    if (diffPct < 0.15) continue;
+
+    const weakerSide: 'left' | 'right' = data.left < data.right ? 'left' : 'right';
+    const strongerSide: 'left' | 'right' = weakerSide === 'left' ? 'right' : 'left';
+    const def = getExerciseById(exerciseId);
+    const exName = def?.name || exerciseId;
+
+    let crossRefNote = '';
+    if (latestSegmental) {
+      const isLeg = def?.category === 'legs';
+      const isArm = def?.muscleGroup.includes('Biceps') || def?.muscleGroup.includes('Triceps');
+      if (isLeg || isArm) {
+        const weakKey = (isLeg ? (weakerSide === 'left' ? 'leftLeg' : 'rightLeg') : (weakerSide === 'left' ? 'leftArm' : 'rightArm')) as BodySegment;
+        const strongKey = (isLeg ? (strongerSide === 'left' ? 'leftLeg' : 'rightLeg') : (strongerSide === 'left' ? 'leftArm' : 'rightArm')) as BodySegment;
+        if (latestSegmental[weakKey] > latestSegmental[strongKey]) {
+          crossRefNote = ' Your latest InBody scan also shows more fat on that same side — worth tackling both together.';
+        }
+      }
+    }
+
+    return {
+      id: `imbalance-${exerciseId}-${today}`,
+      date: today,
+      type: 'imbalance',
+      title: `${weakerSide === 'left' ? 'Left' : 'Right'} side lagging on ${exName}`,
+      body: `Your ${weakerSide} side has moved ${Math.round(diffPct * 100)}% less total volume than your ${strongerSide} on ${exName} over your last ${data.sessions.size} sessions.${crossRefNote} Try starting your ${weakerSide} side first, or adding an extra set on that side.`,
+      details: `Left volume: ${Math.round(data.left)} vs right volume: ${Math.round(data.right)} (weight × reps summed across logged sets, over ${data.sessions.size} sessions where a side was recorded).`,
+    };
+  }
+  return null;
 }
 
 // calculateDynamicSurplus / calculateDynamicDeficit moved to planning.ts —

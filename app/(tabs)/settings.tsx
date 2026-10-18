@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Alert, ScrollView, Share, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import { evaluateEpoch } from '../../src/lib/brain';
@@ -9,10 +10,11 @@ import { generateSeedData } from '../../src/lib/seedData';
 import { useStore } from '../../src/store';
 import { useAuth } from '../../src/auth';
 import { useTheme } from '../../src/themeContext';
+import { healthPlatformLabel } from '../../src/lib/health';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 
 interface RowDef {
-  icon: string;
+  icon: keyof typeof Ionicons.glyphMap;
   label: string;
   sub?: string;
   onPress: () => void;
@@ -70,18 +72,19 @@ export default function SettingsScreen() {
   };
 
   const accountRows: RowDef[] = [
-    { icon: '👤', label: 'Profile', sub: 'Name, email, delete account', onPress: () => router.push('/profile-detail') },
-    { icon: '🎯', label: 'Goal', sub: `${profile?.goal || 'Not set'}`, onPress: () => router.push('/goal-editor') },
+    { icon: 'person-outline', label: 'Profile', sub: 'Name, email, delete account', onPress: () => router.push('/profile-detail') },
+    { icon: 'flag-outline', label: 'Goal', sub: `${profile?.goal || 'Not set'}`, onPress: () => router.push('/goal-editor') },
+    { icon: 'heart-outline', label: healthPlatformLabel(), sub: profile?.healthSyncEnabled ? 'Connected' : 'Not connected', onPress: () => router.push('/health-sync') },
   ];
 
   const nutritionRows: RowDef[] = [
-    { icon: '⚡', label: 'Frequent Foods', sub: `${frequentFoods.length} saved`, onPress: () => router.push('/frequent-foods') },
+    { icon: 'flash-outline', label: 'Frequent Foods', sub: `${frequentFoods.length} saved`, onPress: () => router.push('/frequent-foods') },
   ];
 
   const moreRows: RowDef[] = [
-    { icon: '📤', label: 'Export Data', onPress: handleExport },
-    { icon: '🧪', label: seedLoading ? 'Loading…' : 'Load 90 Days Test Data', onPress: handleSeedData },
-    { icon: '🗑️', label: 'Reset All Data', onPress: handleReset, danger: true },
+    { icon: 'download-outline', label: 'Export Data', onPress: handleExport },
+    { icon: 'flask-outline', label: seedLoading ? 'Loading…' : 'Load 90 Days Test Data', onPress: handleSeedData },
+    { icon: 'trash-outline', label: 'Reset All Data', onPress: handleReset, danger: true },
   ];
 
   const renderGroup = (title: string, rows: RowDef[]) => (
@@ -95,7 +98,7 @@ export default function SettingsScreen() {
             onPress={r.onPress}
           >
             <View style={[styles.rowIcon, r.danger && { backgroundColor: Colors.dangerDim }]}>
-              <Text style={{ fontSize: 16 }}>{r.icon}</Text>
+              <Ionicons name={r.icon} size={18} color={r.danger ? Colors.danger : Colors.text} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.rowLabel, r.danger && { color: Colors.danger }]}>{r.label}</Text>
@@ -136,7 +139,7 @@ export default function SettingsScreen() {
         <Text style={styles.groupTitle}>Preferences</Text>
         <GlassCard style={{ padding: 0 }}>
           <View style={[styles.row, { borderBottomWidth: 0 }]}>
-            <View style={styles.rowIcon}><Text style={{ fontSize: 16 }}>{mode === 'dark' ? '🌙' : '☀️'}</Text></View>
+            <View style={styles.rowIcon}><Ionicons name={mode === 'dark' ? 'moon-outline' : 'sunny-outline'} size={18} color={Colors.text} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.rowLabel}>Dark Mode</Text>
               <Text style={styles.rowSub}>{mode === 'dark' ? 'On' : 'Off'}</Text>
@@ -150,7 +153,7 @@ export default function SettingsScreen() {
 
       {/* Account / sign in-out */}
       <GlassCard>
-        <Text style={styles.sectionTitle}>🔐 Account</Text>
+        <Text style={styles.sectionTitle}>Account</Text>
         {session ? (
           <Text style={styles.sectionDesc}>Signed in as {session.user.email || session.user.id}. Your data syncs to the cloud automatically.</Text>
         ) : (

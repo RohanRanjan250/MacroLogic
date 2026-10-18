@@ -14,6 +14,8 @@ const INSIGHT_COLORS: Record<BrainInsight['type'], { bgKey: 'accentDim' | 'dange
   performance: { bgKey: 'accentDim', borderKey: 'accentSecondary', icon: '⚡' },
   suggestion: { bgKey: 'accentDim', borderKey: 'accent', icon: '💡' },
   'goal-safety': { bgKey: 'dangerDim', borderKey: 'danger', icon: '🛡️' },
+  'regional-fat': { bgKey: 'warningDim', borderKey: 'warning', icon: '📍' },
+  imbalance: { bgKey: 'warningDim', borderKey: 'warning', icon: '⚖️' },
 };
 
 export default function NotificationsScreen() {

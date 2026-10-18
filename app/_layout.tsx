@@ -57,6 +57,7 @@ function RootNavigation() {
         <Stack.Screen name="goal-editor" />
         <Stack.Screen name="frequent-foods" />
         <Stack.Screen name="notifications" />
+        <Stack.Screen name="health-sync" />
       </Stack>
     </>
   );

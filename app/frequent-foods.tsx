@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import GlassCard from '../src/components/GlassCard';
 import SquircleButton from '../src/components/SquircleButton';
@@ -45,6 +45,7 @@ export default function FrequentFoodsScreen() {
   const Colors = useThemeColors();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { frequentFoods, addFrequentFood, removeFrequentFood } = useStore();
+  const scrollRef = useRef<ScrollView>(null);
 
   const [showAddFood, setShowAddFood] = useState(false);
   const [foodName, setFoodName] = useState('');
@@ -64,7 +65,6 @@ export default function FrequentFoodsScreen() {
   const [isSupplement, setIsSupplement] = useState(false);
   const [extraMicros, setExtraMicros] = useState<Record<string, string>>({});
   const [scanLoading, setScanLoading] = useState(false);
-  const [scanResult, setScanResult] = useState<any>(null);
 
   const handleAIAutofillMicros = async () => {
     if (!foodName.trim()) { Alert.alert('Enter food name first'); return; }
@@ -133,6 +133,10 @@ export default function FrequentFoodsScreen() {
     ]);
   };
 
+  // Scanning a label doesn't add anything by itself — it just pre-fills the
+  // same "New Food" form below (name, macros, micros) so the user reviews it
+  // alongside the usual default-qty/unit/emoji fields, then adds it through
+  // the one normal path (handleAddFood) instead of a separate shortcut.
   const handlePhotoScan = async () => {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -142,25 +146,26 @@ export default function FrequentFoodsScreen() {
       setScanLoading(true);
       const macros = await estimateFromPhoto(result.assets[0].base64);
       if (macros.calories === 0 && macros.protein === 0) { Alert.alert('Could not read', 'Try a clearer photo.'); setScanLoading(false); return; }
-      setScanResult(macros);
+
+      setFoodName(macros.description || 'Scanned Food');
+      setFoodUnit('unit');
+      setFoodDefaultQty('1');
+      setFoodCalPer(String(macros.calories));
+      setFoodProtPer(String(macros.protein));
+      setFoodCarbPer(String(macros.carbs));
+      setFoodFatPer(String(macros.fat));
+      setFoodFiber(macros.fiber ? String(macros.fiber) : '');
+      setFoodVitC(macros.vitaminC ? String(macros.vitaminC) : '');
+      setFoodIron(macros.iron ? String(macros.iron) : '');
+      setFoodCalcium(macros.calcium ? String(macros.calcium) : '');
+      setFoodSodium(macros.sodium ? String(macros.sodium) : '');
+      setIsSupplement(false);
+      setShowAddFood(true);
+      // The form only expands once showAddFood flips, so wait a frame before
+      // scrolling — otherwise scrollToEnd measures the old, shorter content.
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
     } catch { Alert.alert('Error', 'Photo scan failed.'); }
     setScanLoading(false);
-  };
-
-  const addScanToQuickLog = async () => {
-    if (!scanResult) return;
-    const food: FrequentFood = {
-      id: Date.now().toString(), name: scanResult.description || 'Scanned Food', emoji: '📸',
-      unit: 'unit', defaultQty: 1,
-      caloriesPer: scanResult.calories, proteinPer: scanResult.protein,
-      carbsPer: scanResult.carbs, fatPer: scanResult.fat,
-      fiberPer: scanResult.fiber || undefined, vitaminCPer: scanResult.vitaminC || undefined,
-      ironPer: scanResult.iron || undefined, calciumPer: scanResult.calcium || undefined,
-      sodiumPer: scanResult.sodium || undefined,
-    };
-    await addFrequentFood(food);
-    setScanResult(null);
-    Alert.alert('✅ Added', `${food.name} added to Quick Log.`);
   };
 
   const renderInput = (label: string, value: string, onChangeText: (t: string) => void, unit?: string, kbType: any = 'numeric') => (
@@ -191,27 +196,15 @@ export default function FrequentFoodsScreen() {
         <View style={{ width: 32 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.content}>
         <GlassCard glow>
           <Text style={styles.sectionTitle}>📸 Scan Nutrition Label</Text>
-          <Text style={styles.sectionDesc}>Scan a label and add it directly to your Quick Log tiles.</Text>
+          <Text style={styles.sectionDesc}>Scans a label and fills in the form below — review and adjust before adding.</Text>
           <SquircleButton title={scanLoading ? 'Scanning...' : '📸 Choose Photo'} variant="secondary" onPress={handlePhotoScan} loading={scanLoading} />
-          {scanResult && (
-            <View style={styles.scanResult}>
-              <Text style={styles.scanName}>{scanResult.description}</Text>
-              <View style={styles.scanMacros}>
-                <Text style={[styles.scanMacro, { color: Colors.accent }]}>{scanResult.calories} kcal</Text>
-                <Text style={[styles.scanMacro, { color: Colors.danger }]}>P: {scanResult.protein}g</Text>
-                <Text style={[styles.scanMacro, { color: Colors.success }]}>C: {scanResult.carbs}g</Text>
-                <Text style={[styles.scanMacro, { color: Colors.warning }]}>F: {scanResult.fat}g</Text>
-              </View>
-              <SquircleButton title="📌 Add to Quick Log" variant="success" onPress={addScanToQuickLog} style={{ marginTop: Spacing.sm }} />
-            </View>
-          )}
         </GlassCard>
 
         <GlassCard>
-          <Text style={styles.sectionTitle}>⚡ Your Frequent Foods</Text>
+          <Text style={styles.sectionTitle}>Your Frequent Foods</Text>
           <Text style={styles.sectionDesc}>Smart Tiles for quick logging.</Text>
 
           {frequentFoods.map(food => (
@@ -234,10 +227,10 @@ export default function FrequentFoodsScreen() {
               <Text style={styles.formTitle}>New Food</Text>
               <View style={styles.unitRow}>
                 <TouchableOpacity style={[styles.unitBtn, !isSupplement && styles.unitBtnActive]} onPress={() => setIsSupplement(false)}>
-                  <Text style={[styles.unitBtnText, !isSupplement && styles.unitBtnTextActive]}>🍔 Food</Text>
+                  <Text style={[styles.unitBtnText, !isSupplement && styles.unitBtnTextActive]}>Food</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={[styles.unitBtn, isSupplement && styles.unitBtnActive]} onPress={() => setIsSupplement(true)}>
-                  <Text style={[styles.unitBtnText, isSupplement && styles.unitBtnTextActive]}>💊 Supplement</Text>
+                  <Text style={[styles.unitBtnText, isSupplement && styles.unitBtnTextActive]}>Supplement</Text>
                 </TouchableOpacity>
               </View>
 
@@ -278,10 +271,10 @@ export default function FrequentFoodsScreen() {
 
               <View style={styles.microSection}>
                 <View style={styles.microHeader}>
-                  <Text style={styles.microTitle}>{isSupplement ? '💊 Master Trace Array' : '🧪 Micronutrients (optional)'}</Text>
+                  <Text style={styles.microTitle}>{isSupplement ? 'Master Trace Array' : 'Micronutrients (optional)'}</Text>
                   {!isSupplement && (
                     <TouchableOpacity style={styles.aiBtn} onPress={handleAIAutofillMicros} disabled={microLoading}>
-                      <Text style={styles.aiBtnText}>{microLoading ? '⏳...' : '🤖 AI Fill'}</Text>
+                      <Text style={styles.aiBtnText}>{microLoading ? 'Loading…' : 'AI Fill'}</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -324,10 +317,6 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: 4 },
   sectionDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, marginBottom: Spacing.md, lineHeight: 20 },
 
-  scanResult: { marginTop: Spacing.md, backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md },
-  scanName: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: 8 },
-  scanMacros: { flexDirection: 'row', gap: Spacing.md, flexWrap: 'wrap' },
-  scanMacro: { fontSize: FontSize.sm, fontWeight: '700' },
 
   foodRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.border },
   foodEmoji: { fontSize: 24 },

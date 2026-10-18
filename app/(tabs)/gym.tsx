@@ -8,7 +8,7 @@ import { useThemeColors, useGradients } from '../../src/themeContext';
 import { useStore, WorkoutLog, ExerciseLog, WorkoutSet } from '../../src/store';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
-import { getExercisesByCategory, getExercisesByMuscle, Exercise } from '../../src/lib/exercises';
+import { getExercisesByCategory, getExercisesByMuscle, getExerciseById, Exercise } from '../../src/lib/exercises';
 import { getGymStreak } from '../../src/lib/expenditure';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -206,7 +206,7 @@ export default function GymScreen() {
     const prevData = getPreviousData(ex.id);
     setActiveExercises([...activeExercises, {
       exerciseId: ex.id, exerciseName: ex.name,
-      sets: prevData ? prevData.map(s => ({ ...s })) : [{ weight: 0, reps: 0, rpe: 7 }],
+      sets: prevData ? prevData.map(s => ({ ...s })) : [{ weight: 0, reps: 0, rpe: 7, ...(ex.isUnilateral ? { side: 'left' as const } : {}) }],
     }]);
   };
 
@@ -218,7 +218,11 @@ export default function GymScreen() {
   const addSet = (exIdx: number) => {
     const updated = [...activeExercises];
     const lastSet = updated[exIdx].sets[updated[exIdx].sets.length - 1];
-    updated[exIdx].sets.push({ ...lastSet });
+    // Unilateral exercises alternate sides by default — easiest way to end
+    // up with roughly equal volume on both sides without the user having to
+    // remember to switch it themselves every set.
+    const nextSide = lastSet.side === 'left' ? 'right' : lastSet.side === 'right' ? 'left' : undefined;
+    updated[exIdx].sets.push({ ...lastSet, ...(nextSide ? { side: nextSide } : {}) });
     setActiveExercises(updated);
     startRestTimer(90);
   };
@@ -226,6 +230,12 @@ export default function GymScreen() {
   const updateSet = (exIdx: number, setIdx: number, field: keyof WorkoutSet, value: string) => {
     const updated = [...activeExercises];
     updated[exIdx].sets[setIdx] = { ...updated[exIdx].sets[setIdx], [field]: parseFloat(value) || 0 };
+    setActiveExercises(updated);
+  };
+
+  const setSide = (exIdx: number, setIdx: number, side: 'left' | 'right') => {
+    const updated = [...activeExercises];
+    updated[exIdx].sets[setIdx] = { ...updated[exIdx].sets[setIdx], side };
     setActiveExercises(updated);
   };
 
@@ -348,6 +358,7 @@ export default function GymScreen() {
         {/* Active exercises + set logger */}
         {activeExercises.map((ex, exIdx) => {
           const prevData = getPreviousData(ex.exerciseId);
+          const isUnilateral = !!getExerciseById(ex.exerciseId)?.isUnilateral;
           return (
             <GlassCard key={ex.exerciseId + exIdx}>
               <View style={styles.exHeader}>
@@ -371,6 +382,7 @@ export default function GymScreen() {
 
               <View style={styles.setHeader}>
                 <Text style={styles.setHeaderText}>SET</Text>
+                {isUnilateral && <Text style={styles.setHeaderText}>SIDE</Text>}
                 <Text style={styles.setHeaderText}>KG</Text>
                 <Text style={styles.setHeaderText}>REPS</Text>
                 <Text style={styles.setHeaderText}>RPE</Text>
@@ -379,6 +391,14 @@ export default function GymScreen() {
               {ex.sets.map((set, setIdx) => (
                 <View key={setIdx} style={styles.setRow}>
                   <Text style={styles.setNum}>{setIdx + 1}</Text>
+                  {isUnilateral && (
+                    <TouchableOpacity
+                      style={styles.sideToggle}
+                      onPress={() => setSide(exIdx, setIdx, set.side === 'left' ? 'right' : 'left')}
+                    >
+                      <Text style={styles.sideToggleText}>{set.side === 'right' ? 'R' : 'L'}</Text>
+                    </TouchableOpacity>
+                  )}
                   <TextInput style={styles.setInput} value={set.weight ? set.weight.toString() : ''} onChangeText={v => updateSet(exIdx, setIdx, 'weight', v)} keyboardType="numeric" placeholder="0" placeholderTextColor={Colors.textMuted} />
                   <TextInput style={styles.setInput} value={set.reps ? set.reps.toString() : ''} onChangeText={v => updateSet(exIdx, setIdx, 'reps', v)} keyboardType="numeric" placeholder="0" placeholderTextColor={Colors.textMuted} />
                   <TextInput style={styles.setInput} value={set.rpe ? set.rpe.toString() : ''} onChangeText={v => updateSet(exIdx, setIdx, 'rpe', v)} keyboardType="numeric" placeholder="7" placeholderTextColor={Colors.textMuted} />
@@ -698,6 +718,11 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     padding: 10, color: Colors.text, fontSize: FontSize.md, fontWeight: '600',
     textAlign: 'center', borderWidth: 1, borderColor: Colors.border,
   },
+  sideToggle: {
+    width: 32, height: 32, borderRadius: BorderRadius.sm, backgroundColor: Colors.accentDim,
+    borderWidth: 1, borderColor: Colors.accent, alignItems: 'center', justifyContent: 'center',
+  },
+  sideToggleText: { color: Colors.accent, fontSize: FontSize.sm, fontWeight: '800' },
   removeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: Colors.dangerDim, alignItems: 'center', justifyContent: 'center' },
   removeBtnText: { color: Colors.danger, fontSize: 12, fontWeight: '700' },
   addSetBtn: {
