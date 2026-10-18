@@ -6,7 +6,10 @@ import {
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import { useStore, Profile } from '../src/store';
-import { calculateDynamicSurplus, calculateDynamicDeficit } from '../src/lib/planning';
+import {
+  calculateDynamicSurplus, calculateDynamicDeficit, deriveIntensity,
+  ACTIVITY_MULT, INTENSITY_LABELS, JOB_ACTIVITY_OPTIONS, JobActivity,
+} from '../src/lib/planning';
 import SquircleButton from '../src/components/SquircleButton';
 import GlassCard from '../src/components/GlassCard';
 import { router } from 'expo-router';
@@ -14,15 +17,7 @@ import { router } from 'expo-router';
 const { width: SCREEN_W } = Dimensions.get('window');
 const STEPS = ['Bio-Stats', 'Activity', 'Goal', 'Timeline', 'Your Plan'];
 
-type Intensity = 'sedentary' | 'light' | 'moderate' | 'very_active' | 'extra_active';
-
-const ACTIVITY_OPTIONS: { value: Intensity; label: string; desc: string; icon: string; mult: number }[] = [
-  { value: 'sedentary', label: 'Sedentary', desc: 'Office job, no exercise', icon: '🪑', mult: 1.2 },
-  { value: 'light', label: 'Lightly Active', desc: 'Light exercise 1–3 days', icon: '🚶', mult: 1.375 },
-  { value: 'moderate', label: 'Moderately Active', desc: '3–5 days of lifting', icon: '🏃', mult: 1.55 },
-  { value: 'very_active', label: 'Very Active', desc: 'Hard exercise 6–7 days', icon: '🔥', mult: 1.725 },
-  { value: 'extra_active', label: 'Extra Active', desc: 'Physical job + 2-a-day', icon: '⚡', mult: 1.9 },
-];
+const TRAINING_HOURS_OPTIONS = [0.5, 1, 1.5, 2, 2.5];
 
 export default function OnboardingScreen() {
   const Colors = useThemeColors();
@@ -40,7 +35,12 @@ export default function OnboardingScreen() {
 
   // Activity
   const [trainingDays, setTrainingDays] = useState(4);
-  const [intensity, setIntensity] = useState<Intensity>('moderate');
+  const [trainingHours, setTrainingHours] = useState(1);
+  const [jobActivity, setJobActivity] = useState<JobActivity>('desk_sedentary');
+  const intensity = useMemo(
+    () => deriveIntensity(jobActivity, trainingDays, trainingHours),
+    [jobActivity, trainingDays, trainingHours]
+  );
 
   // Goal
   const [goal, setGoal] = useState<'bulk' | 'cut' | 'maintain'>('bulk');
@@ -81,7 +81,7 @@ export default function OnboardingScreen() {
         : 10 * w + 6.25 * h - 5 * a - 161;
     }
 
-    const mult = ACTIVITY_OPTIONS.find(o => o.value === intensity)?.mult || 1.55;
+    const mult = ACTIVITY_MULT[intensity];
     const tdee = Math.round(bmr * mult);
 
     let surplus = 0;
@@ -147,7 +147,7 @@ export default function OnboardingScreen() {
 
     const profile: Profile = {
       height: h, weight: w, age: a, sex,
-      trainingDays, intensity, goal, bulkStyle, cutStyle,
+      trainingDays, trainingHoursPerSession: trainingHours, jobActivity, intensity, goal, bulkStyle, cutStyle,
       targetWeight: parseFloat(targetWeight) || undefined,
       targetMonths: parseInt(targetMonths) || undefined,
       goalSetDate: new Date().toISOString().split('T')[0],
@@ -229,32 +229,48 @@ export default function OnboardingScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      <Text style={[styles.inputLabel, { marginTop: Spacing.lg }]}>Hours per Session</Text>
+      <View style={styles.sliderRow}>
+        {TRAINING_HOURS_OPTIONS.map(h => (
+          <TouchableOpacity
+            key={h}
+            style={[styles.hourBtn, trainingHours === h && styles.dayBtnActive]}
+            onPress={() => setTrainingHours(h)}
+          >
+            <Text style={[styles.dayBtnText, trainingHours === h && styles.dayBtnTextActive]}>{h}h</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: Spacing.lg, marginBottom: Spacing.sm }}>
-        <Text style={[styles.inputLabel, { marginTop: 0, marginBottom: 0 }]}>Activity Level</Text>
-        <TouchableOpacity style={{ marginLeft: 8 }} onPress={() => Alert.alert('Activity Level Guide', 'If someone trains 6 days a week, they should choose Very Active (1.725 multiplier).\n\nWhy: The app\'s definition for Very Active specifically covers "Hard exercise 6–7 days" a week.\n\nException: If you train 6 days a week but also work a highly physical job, choose Extra Active. If you only do light walking 6 days, choose Moderately Active.')}>
+        <Text style={[styles.inputLabel, { marginTop: 0, marginBottom: 0 }]}>Daily Activity (Besides Training)</Text>
+        <TouchableOpacity style={{ marginLeft: 8 }} onPress={() => Alert.alert('Why we ask this', 'Someone with a desk job and someone with a physically demanding job burn very different amounts of energy even if they train the exact same way — so we ask about your day job separately from your training, then combine both to estimate your true activity level automatically.')}>
           <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ color: Colors.textSecondary, fontSize: 12, fontWeight: '800' }}>i</Text>
           </View>
         </TouchableOpacity>
       </View>
-      {ACTIVITY_OPTIONS.map(opt => (
+      {JOB_ACTIVITY_OPTIONS.map(opt => (
         <TouchableOpacity
           key={opt.value}
-          style={[styles.activityCard, intensity === opt.value && styles.activityCardActive]}
-          onPress={() => setIntensity(opt.value)}
+          style={[styles.activityCard, jobActivity === opt.value && styles.activityCardActive]}
+          onPress={() => setJobActivity(opt.value)}
         >
           <Text style={styles.activityIcon}>{opt.icon}</Text>
           <View style={styles.activityInfo}>
-            <Text style={[styles.activityLabel, intensity === opt.value && styles.activityLabelActive]}>
+            <Text style={[styles.activityLabel, jobActivity === opt.value && styles.activityLabelActive]}>
               {opt.label}
             </Text>
             <Text style={styles.activityDesc}>{opt.desc}</Text>
           </View>
-          <Text style={[styles.activityMult, intensity === opt.value && styles.activityLabelActive]}>
-            ×{opt.mult}
-          </Text>
         </TouchableOpacity>
       ))}
+
+      <View style={styles.computedIntensityCard}>
+        <Text style={styles.computedIntensityLabel}>Estimated Activity Level</Text>
+        <Text style={styles.computedIntensityValue}>{INTENSITY_LABELS[intensity]} · ×{ACTIVITY_MULT[intensity]}</Text>
+      </View>
     </View>
   );
 
@@ -489,6 +505,18 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   dayBtnActive: { backgroundColor: Colors.accentDim, borderColor: Colors.accent },
   dayBtnText: { color: Colors.textSecondary, fontSize: FontSize.md, fontWeight: '700' },
   dayBtnTextActive: { color: Colors.accent },
+  hourBtn: {
+    paddingHorizontal: 12, height: 40, borderRadius: 12,
+    backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: Colors.border,
+  },
+  computedIntensityCard: {
+    marginTop: Spacing.lg, padding: Spacing.md, borderRadius: BorderRadius.lg,
+    backgroundColor: Colors.accentDim, borderWidth: 1, borderColor: Colors.accent + '44',
+    alignItems: 'center',
+  },
+  computedIntensityLabel: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
+  computedIntensityValue: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '800', marginTop: 4 },
   navRow: {
     flexDirection: 'row', paddingHorizontal: Spacing.lg,
     paddingBottom: 40, paddingTop: Spacing.md,

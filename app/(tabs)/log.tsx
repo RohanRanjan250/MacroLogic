@@ -55,13 +55,13 @@ const EXTRA_MICROS = [
 type TimeRange = '1W' | '1M' | '3M';
 type LogSection = 'budget' | 'quick' | 'ai' | 'eaten' | 'macros' | 'micros';
 
-const SECTIONS: { key: LogSection; label: string; icon: string }[] = [
-  { key: 'budget', label: 'Budget', icon: '📊' },
-  { key: 'quick', label: 'Quick', icon: '⚡' },
-  { key: 'ai', label: 'AI', icon: '🤖' },
-  { key: 'eaten', label: 'Eaten', icon: '📋' },
-  { key: 'macros', label: 'Macros', icon: '📈' },
-  { key: 'micros', label: 'Micros', icon: '🧪' },
+const SECTIONS: { key: LogSection; label: string }[] = [
+  { key: 'budget', label: 'Budget' },
+  { key: 'quick', label: 'Quick' },
+  { key: 'ai', label: 'AI' },
+  { key: 'eaten', label: 'Eaten' },
+  { key: 'macros', label: 'Macros' },
+  { key: 'micros', label: 'Micros' },
 ];
 
 export default function LogScreen() {
@@ -78,16 +78,33 @@ export default function LogScreen() {
   // Active section
   const [activeSection, setActiveSection] = useState<LogSection>('budget');
 
-  // ——— Weight + body fat popup — Mon/Wed/Fri (3x/week), not a rolling timer ———
+  // ——— Weight + body fat popup — 3x/week, but flexible 2-day windows
+  // (Mon-or-Tue, Wed-or-Thu, Fri-or-Sat) instead of rigid fixed days, so
+  // missing one day doesn't skip the whole check-in ———
   const [showWeightPopup, setShowWeightPopup] = useState(false);
   const [popupWeight, setPopupWeight] = useState('');
   const [popupBodyFat, setPopupBodyFat] = useState('');
 
   useEffect(() => {
     if (!profile) return;
-    const dow = new Date(today).getDay(); // 0=Sun ... 1=Mon, 3=Wed, 5=Fri
-    const isWeighInDay = dow === 1 || dow === 3 || dow === 5;
-    if (isWeighInDay && profile.lastWeightPromptDate !== today && !todayLog.weight) {
+    const todayDate = new Date(today);
+    const dow = todayDate.getDay(); // 0=Sun..6=Sat
+
+    // Which window (if any) does today fall in? Each window is identified by
+    // its first day-of-week. Sunday is a deliberate buffer day — no prompt.
+    let windowStartDow: number | null = null;
+    if (dow === 1 || dow === 2) windowStartDow = 1; // Mon or Tue
+    else if (dow === 3 || dow === 4) windowStartDow = 3; // Wed or Thu
+    else if (dow === 5 || dow === 6) windowStartDow = 5; // Fri or Sat
+    if (windowStartDow === null) return;
+
+    const windowStart = new Date(todayDate);
+    windowStart.setDate(windowStart.getDate() - (dow - windowStartDow));
+    const windowStartStr = windowStart.toISOString().split('T')[0];
+
+    // Already handled (logged or explicitly skipped) earlier in this same window?
+    const alreadyHandledThisWindow = profile.lastWeightPromptDate && profile.lastWeightPromptDate >= windowStartStr;
+    if (!alreadyHandledThisWindow && !todayLog.weight) {
       setShowWeightPopup(true);
     }
   }, [profile, today, todayLog.weight]);
@@ -419,13 +436,21 @@ export default function LogScreen() {
                 </View>
                 <View style={styles.stepperContainer}>
                   {qty > 0 && (
-                    <>
-                      <TouchableOpacity style={styles.stepperBtn} onPress={() => handleTileQtyChange(food.id, qty - 1)}>
-                        <Text style={styles.stepperIcon}>−</Text>
-                      </TouchableOpacity>
-                      <Text style={styles.stepperValue}>{qty}x</Text>
-                    </>
+                    <TouchableOpacity style={styles.stepperBtn} onPress={() => handleTileQtyChange(food.id, qty - 1)}>
+                      <Text style={styles.stepperIcon}>−</Text>
+                    </TouchableOpacity>
                   )}
+                  {/* The box works in the food's own unit (e.g. grams), not a
+                      raw serving multiplier — typing "105" for oats means
+                      105g, matching the "Xg" shown in the macro line above. */}
+                  <TextInput
+                    style={styles.stepperInput}
+                    value={qty > 0 ? String(Math.round(qty * food.defaultQty * 10) / 10) : ''}
+                    onChangeText={t => handleTileQtyChange(food.id, (parseFloat(t) || 0) / food.defaultQty)}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    placeholderTextColor={Colors.textMuted}
+                  />
                   <TouchableOpacity style={[styles.stepperBtn, styles.stepperBtnAdd]} onPress={() => handleTileQtyChange(food.id, qty + 1)}>
                     <Text style={styles.stepperIconAdd}>+</Text>
                   </TouchableOpacity>
@@ -452,9 +477,9 @@ export default function LogScreen() {
   );
 
   const renderAiLogger = () => (
-    <GlassCard glow>
+    <GlassCard>
       <View style={styles.aiHeader}>
-        <Text style={styles.sectionTitle}>🤖 AI Deviation Log</Text>
+        <Text style={styles.sectionTitle}>AI Deviation Log</Text>
         <Text style={styles.scannerIcon}>📸 Scan Label</Text>
       </View>
       <TextInput
@@ -496,9 +521,6 @@ export default function LogScreen() {
             <View key={entry.id || idx} style={styles.foodLogItem}>
               <View style={styles.foodLogLeft}>
                 <Text style={styles.foodLogTime}>{entry.time}</Text>
-                <Text style={styles.foodLogSourceBadge}>
-                  {entry.source === 'ai' ? '🤖' : entry.source === 'photo' ? '📸' : entry.source === 'tile' ? '⚡' : '✏️'}
-                </Text>
               </View>
               <View style={styles.foodLogCenter}>
                 <Text style={styles.foodLogName} numberOfLines={1}>{entry.description}</Text>
@@ -529,11 +551,11 @@ export default function LogScreen() {
   const renderMacros = () => (
     <>
       <RangeSelector value={calorieRange} onChange={setCalorieRange} />
-      <GlassCard><Text style={styles.chartLabel}>🔥 Calories</Text><MiniChart data={calorieChart.data} labels={calorieChart.labels} color={Colors.accent} /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>🥩 Protein (g)</Text><MiniChart data={proteinChart.data} labels={proteinChart.labels} color={Colors.danger} /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>🍞 Carbs (g)</Text><MiniChart data={carbChart.data} labels={carbChart.labels} color={Colors.success} /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>🧈 Fat (g)</Text><MiniChart data={fatChart.data} labels={fatChart.labels} color={Colors.warning} /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>💧 Water (ml)</Text><MiniChart data={waterChart.data} labels={waterChart.labels} color="#38BDF8" /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Calories</Text><MiniChart data={calorieChart.data} labels={calorieChart.labels} color={Colors.accent} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Protein (g)</Text><MiniChart data={proteinChart.data} labels={proteinChart.labels} color={Colors.danger} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Carbs (g)</Text><MiniChart data={carbChart.data} labels={carbChart.labels} color={Colors.success} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Fat (g)</Text><MiniChart data={fatChart.data} labels={fatChart.labels} color={Colors.warning} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Water (ml)</Text><MiniChart data={waterChart.data} labels={waterChart.labels} color="#38BDF8" /></GlassCard>
     </>
   );
 
@@ -556,10 +578,10 @@ export default function LogScreen() {
         })}
       </GlassCard>
       <RangeSelector value={microRange} onChange={setMicroRange} />
-      <GlassCard><Text style={styles.chartLabel}>💊 Vitamin C (mg)</Text><MiniChart data={vitCChart.data} labels={vitCChart.labels} color="#FB923C" /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>🩸 Iron (mg)</Text><MiniChart data={ironChart.data} labels={ironChart.labels} color={Colors.danger} /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>🦴 Calcium (mg)</Text><MiniChart data={calciumChart.data} labels={calciumChart.labels} color="#E2E8F0" /></GlassCard>
-      <GlassCard><Text style={styles.chartLabel}>🌾 Fiber (g)</Text><MiniChart data={fiberChart.data} labels={fiberChart.labels} color={Colors.success} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Vitamin C (mg)</Text><MiniChart data={vitCChart.data} labels={vitCChart.labels} color="#FB923C" /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Iron (mg)</Text><MiniChart data={ironChart.data} labels={ironChart.labels} color={Colors.danger} /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Calcium (mg)</Text><MiniChart data={calciumChart.data} labels={calciumChart.labels} color="#E2E8F0" /></GlassCard>
+      <GlassCard><Text style={styles.chartLabel}>Fiber (g)</Text><MiniChart data={fiberChart.data} labels={fiberChart.labels} color={Colors.success} /></GlassCard>
     </>
   );
 
@@ -604,7 +626,6 @@ export default function LogScreen() {
               return (
                 <TouchableOpacity key={sec.key} style={styles.tabGridItem} onPress={onPress}>
                   <LinearGradient colors={Gradients.accent} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.tabPill}>
-                    <Text style={styles.tabIcon}>{sec.icon}</Text>
                     <Text style={[styles.tabLabel, styles.tabLabelActive]}>{sec.label}</Text>
                   </LinearGradient>
                 </TouchableOpacity>
@@ -613,7 +634,6 @@ export default function LogScreen() {
             return (
               <TouchableOpacity key={sec.key} style={styles.tabGridItem} onPress={onPress}>
                 <View style={styles.tabPill}>
-                  <Text style={styles.tabIcon}>{sec.icon}</Text>
                   <Text style={styles.tabLabel}>{sec.label}</Text>
                 </View>
               </TouchableOpacity>
@@ -632,7 +652,7 @@ export default function LogScreen() {
         <View style={styles.modalOverlay}>
           <GlassCard glow style={styles.weightCard}>
             <Text style={styles.weightTitle}>⚖️ Weigh-In Time!</Text>
-            <Text style={styles.weightDesc}>Mon/Wed/Fri — log your weight (and body fat %, if you've got a reading) to keep the brain accurate.</Text>
+            <Text style={styles.weightDesc}>About 3x a week — log your weight (and body fat %, if you've got a reading) to keep the brain accurate.</Text>
             <TextInput
               style={[styles.input, styles.weightInput]}
               value={popupWeight} onChangeText={setPopupWeight}
@@ -776,6 +796,10 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   stepperBtnAdd: { backgroundColor: Colors.surfaceLight, borderColor: Colors.surfaceLight },
   stepperIcon: { color: Colors.text, fontSize: 16, fontWeight: '700', marginTop: -2 },
   stepperIconAdd: { color: Colors.text, fontSize: 18, fontWeight: '700', marginTop: -2 },
+  stepperInput: {
+    color: Colors.text, fontSize: FontSize.sm, fontWeight: '800', minWidth: 36, textAlign: 'center',
+    backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, borderWidth: 1, borderColor: Colors.border, paddingVertical: 4, marginHorizontal: 4,
+  },
   stepperValue: { width: 30, textAlign: 'center', color: Colors.text, fontSize: FontSize.md, fontWeight: '800' },
   quickSyncRow: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.surfaceLight },
   quickSyncDetails: { marginRight: Spacing.md },
@@ -794,7 +818,6 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   foodLogItem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border },
   foodLogLeft: { alignItems: 'center', width: 40 },
   foodLogTime: { color: Colors.textMuted, fontSize: 10, fontWeight: '700' },
-  foodLogSourceBadge: { fontSize: 14, marginTop: 2 },
   foodLogCenter: { flex: 1 },
   foodLogName: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },
   foodLogMacros: { flexDirection: 'row', gap: 8, marginTop: 3 },
@@ -813,7 +836,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   rangeBtnActive: { borderColor: Colors.accent, backgroundColor: Colors.accentDim },
   rangeBtnText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
   rangeBtnTextActive: { color: Colors.accent },
-  chartLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700', marginBottom: 4 },
+  chartLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '800', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 },
   noData: { color: Colors.textMuted, fontSize: FontSize.sm, textAlign: 'center', paddingVertical: Spacing.lg },
 
   // Weight popup

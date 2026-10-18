@@ -18,6 +18,53 @@ export const ACTIVITY_MULT: Record<Intensity, number> = {
   extra_active: 1.9,
 };
 
+export const INTENSITY_LABELS: Record<Intensity, string> = {
+  sedentary: 'Sedentary',
+  light: 'Lightly Active',
+  moderate: 'Moderately Active',
+  very_active: 'Very Active',
+  extra_active: 'Extra Active',
+};
+
+// What someone's day looks like outside of training — the NEAT (non-exercise
+// activity) side of TDEE, kept separate from training volume below since a
+// desk worker and a construction worker who both lift 5x/week burn very
+// different daily totals.
+export type JobActivity = 'desk_sedentary' | 'desk_walking' | 'physical';
+
+export const JOB_ACTIVITY_OPTIONS: { value: JobActivity; label: string; desc: string; icon: string }[] = [
+  { value: 'desk_sedentary', label: 'Desk Job', desc: 'Mostly sitting, minimal walking', icon: '🪑' },
+  { value: 'desk_walking', label: 'Desk Job + Walking', desc: 'Desk job, but walk 3–4km a day', icon: '🚶' },
+  { value: 'physical', label: 'Physical / Ground Job', desc: 'On your feet, manual labor, physically demanding work', icon: '🏗️' },
+];
+
+type TrainingTier = 'none' | 'low' | 'moderate' | 'high' | 'veryHigh';
+
+function trainingTier(weeklyHours: number): TrainingTier {
+  if (weeklyHours <= 0) return 'none';
+  if (weeklyHours <= 3) return 'low';
+  if (weeklyHours <= 6) return 'moderate';
+  if (weeklyHours <= 10) return 'high';
+  return 'veryHigh';
+}
+
+const INTENSITY_MATRIX: Record<JobActivity, Record<TrainingTier, Intensity>> = {
+  desk_sedentary: { none: 'sedentary', low: 'light', moderate: 'moderate', high: 'very_active', veryHigh: 'extra_active' },
+  desk_walking: { none: 'light', low: 'moderate', moderate: 'moderate', high: 'very_active', veryHigh: 'extra_active' },
+  physical: { none: 'moderate', low: 'very_active', moderate: 'very_active', high: 'extra_active', veryHigh: 'extra_active' },
+};
+
+/**
+ * Derives the Harris-Benedict activity bucket (and its multiplier) from how
+ * demanding someone's day job is plus how much they actually train —
+ * replaces asking the user to pick a single "Activity Level" bucket that
+ * conflated both.
+ */
+export function deriveIntensity(jobActivity: JobActivity, trainingDays: number, trainingHoursPerSession: number): Intensity {
+  const weeklyHours = trainingDays * trainingHoursPerSession;
+  return INTENSITY_MATRIX[jobActivity][trainingTier(weeklyHours)];
+}
+
 export interface PlanInput {
   height: number;
   weight: number;

@@ -2,19 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { useStore } from '../src/store';
-import { calculatePlan, Intensity, Goal, BulkStyle, CutStyle } from '../src/lib/planning';
+import {
+  calculatePlan, Goal, BulkStyle, CutStyle,
+  deriveIntensity, ACTIVITY_MULT, INTENSITY_LABELS, JOB_ACTIVITY_OPTIONS, JobActivity,
+} from '../src/lib/planning';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import SquircleButton from '../src/components/SquircleButton';
 import GlassCard from '../src/components/GlassCard';
 
-const ACTIVITY_OPTIONS: { value: Intensity; label: string }[] = [
-  { value: 'sedentary', label: 'Sedentary' },
-  { value: 'light', label: 'Light' },
-  { value: 'moderate', label: 'Moderate' },
-  { value: 'very_active', label: 'Very Active' },
-  { value: 'extra_active', label: 'Extra Active' },
-];
+const TRAINING_HOURS_OPTIONS = [0.5, 1, 1.5, 2, 2.5];
 
 export default function GoalEditorScreen() {
   const Colors = useThemeColors();
@@ -27,7 +24,12 @@ export default function GoalEditorScreen() {
   const [targetWeight, setTargetWeight] = useState(profile?.targetWeight?.toString() || '');
   const [targetMonths, setTargetMonths] = useState(profile?.targetMonths?.toString() || '6');
   const [trainingDays, setTrainingDays] = useState(profile?.trainingDays || 4);
-  const [intensity, setIntensity] = useState<Intensity>(profile?.intensity || 'moderate');
+  const [trainingHours, setTrainingHours] = useState(profile?.trainingHoursPerSession || 1);
+  const [jobActivity, setJobActivity] = useState<JobActivity>(profile?.jobActivity || 'desk_sedentary');
+  const intensity = useMemo(
+    () => deriveIntensity(jobActivity, trainingDays, trainingHours),
+    [jobActivity, trainingDays, trainingHours]
+  );
   const [saving, setSaving] = useState(false);
 
   const preview = useMemo(() => {
@@ -51,7 +53,7 @@ export default function GoalEditorScreen() {
       // Resets the clock the behind-schedule check measures against — the
       // user just set a fresh timeline, so "elapsed since goal was set" starts over.
       goalSetDate: today,
-      trainingDays, intensity,
+      trainingDays, trainingHoursPerSession: trainingHours, jobActivity, intensity,
       bmr: preview.bmr, tdee: preview.tdee, calorieBudget: preview.calorieBudget,
       protein: preview.protein, fat: preview.fat, carbs: preview.carbs,
       // A manual edit cancels any pending goal-safety warning — the user just
@@ -126,8 +128,23 @@ export default function GoalEditorScreen() {
               </TouchableOpacity>
             ))}
           </View>
-          <Text style={[styles.label, { marginTop: Spacing.md }]}>Activity Level</Text>
-          {choice(ACTIVITY_OPTIONS, intensity, setIntensity)}
+
+          <Text style={[styles.label, { marginTop: Spacing.md }]}>Hours per Session</Text>
+          <View style={styles.dayRow}>
+            {TRAINING_HOURS_OPTIONS.map(h => (
+              <TouchableOpacity key={h} style={[styles.hourBtn, trainingHours === h && styles.dayBtnActive]} onPress={() => setTrainingHours(h)}>
+                <Text style={[styles.dayText, trainingHours === h && styles.dayTextActive]}>{h}h</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={[styles.label, { marginTop: Spacing.md }]}>Daily Activity (Besides Training)</Text>
+          {choice(JOB_ACTIVITY_OPTIONS.map(o => ({ label: `${o.icon} ${o.label}`, value: o.value })), jobActivity, setJobActivity)}
+
+          <View style={styles.computedIntensityCard}>
+            <Text style={styles.computedIntensityLabel}>Estimated Activity Level</Text>
+            <Text style={styles.computedIntensityValue}>{INTENSITY_LABELS[intensity]} · ×{ACTIVITY_MULT[intensity]}</Text>
+          </View>
         </GlassCard>
 
         {preview && (
@@ -171,6 +188,18 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   dayBtnActive: { backgroundColor: Colors.accentDim, borderColor: Colors.accent },
   dayText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '700' },
   dayTextActive: { color: Colors.accent },
+  hourBtn: {
+    paddingHorizontal: 10, height: 36, borderRadius: 10,
+    backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: Colors.border,
+  },
+  computedIntensityCard: {
+    marginTop: Spacing.md, padding: Spacing.md, borderRadius: BorderRadius.lg,
+    backgroundColor: Colors.accentDim, borderWidth: 1, borderColor: Colors.accent + '44',
+    alignItems: 'center',
+  },
+  computedIntensityLabel: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
+  computedIntensityValue: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '800', marginTop: 4 },
   previewCal: { color: Colors.accent, fontSize: 36, fontWeight: '900', marginVertical: 4 },
   previewRow: { flexDirection: 'row', gap: Spacing.md },
   previewMacro: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },

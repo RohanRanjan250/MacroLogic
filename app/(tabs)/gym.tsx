@@ -35,7 +35,6 @@ export default function GymScreen() {
   // Past workouts
   const [showPast, setShowPast] = useState(false);
   const [selectedPastDate, setSelectedPastDate] = useState<string | null>(null);
-  const [showVolInfo, setShowVolInfo] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   
   // Calendar State
@@ -455,54 +454,6 @@ export default function GymScreen() {
           </>
         )}
 
-        {/* Volume Chart */}
-        {volumeData && (
-          <GlassCard>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md }}>
-               <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>📈 Volume Over Time ({pplType})</Text>
-               <TouchableOpacity onPress={() => setShowVolInfo(!showVolInfo)} style={styles.infoBtn}>
-                 <Text style={styles.infoBtnText}>i</Text>
-               </TouchableOpacity>
-            </View>
-
-            {showVolInfo && (
-              <View style={styles.infoBubble}>
-                <Text style={styles.infoBubbleText}>
-                   Cumulative volume (Sets × Reps × Weight) across your recent sessions. Consistent upward volume directly correlates to structural muscle adaptation.
-                </Text>
-              </View>
-            )}
-
-            {/* Horizontal bar list instead of an axis-based chart — one session
-                per row, bar length = volume, number printed right where you're
-                already looking. No axis gridlines to decode, nothing to overlap. */}
-            <View style={{ gap: 10, marginTop: 4 }}>
-              {volumeData.labels.map((label, i) => {
-                const vol = volumeData.volumes[i];
-                const max = Math.max(...volumeData.volumes, 1);
-                const pct = Math.max((vol / max) * 100, 6);
-                const isLatest = i === volumeData.labels.length - 1;
-                const formatted = vol >= 1000 ? `${(vol / 1000).toFixed(1)}k` : String(Math.round(vol));
-                return (
-                  <View key={`${label}_${i}`} style={styles.volRow}>
-                    <Text style={styles.volRowDate}>{label}</Text>
-                    <View style={styles.volBarTrack}>
-                      <LinearGradient
-                        colors={isLatest ? Gradients.accent : [Colors.surfaceElevated, Colors.surfaceElevated]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={[styles.volBarFill, { width: `${pct}%` }]}
-                      />
-                    </View>
-                    <Text style={[styles.volRowValue, isLatest && { color: Colors.accentLight }]}>{formatted}</Text>
-                  </View>
-                );
-              })}
-              <Text style={styles.volFootnote}>Each bar = total weight × reps for that session. Longer bar, more work done.</Text>
-            </View>
-          </GlassCard>
-        )}
-
         <View style={{ height: 40 }} />
       </ScrollView>
 
@@ -586,10 +537,10 @@ export default function GymScreen() {
                </Text>
                <View style={styles.calMonthArrows}>
                  <TouchableOpacity onPress={prevMonth} style={styles.calArrowPad}>
-                    <Text style={styles.calArrowText}>{'<'}</Text>
+                    <Text style={styles.calArrowText}>‹</Text>
                  </TouchableOpacity>
                  <TouchableOpacity onPress={nextMonth} style={styles.calArrowPad}>
-                    <Text style={styles.calArrowText}>{'>'}</Text>
+                    <Text style={styles.calArrowText}>›</Text>
                  </TouchableOpacity>
                </View>
             </View>
@@ -816,8 +767,11 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   calMonthHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
   calMonthLabel: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800' },
   calMonthArrows: { flexDirection: 'row', gap: Spacing.lg },
-  calArrowPad: { padding: 4 },
-  calArrowText: { color: Colors.text, fontSize: 20, fontWeight: '700' },
+  calArrowPad: {
+    width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.cardBorder,
+  },
+  calArrowText: { color: Colors.text, fontSize: 18, fontWeight: '800', marginTop: -2 },
   calDaysRow: { flexDirection: 'row', marginBottom: Spacing.md },
   calDayHeadText: { flex: 1, textAlign: 'center', color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '800' },
 

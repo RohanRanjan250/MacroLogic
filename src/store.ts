@@ -10,6 +10,8 @@ export interface Profile {
   age: number;
   sex: 'male' | 'female';
   trainingDays: number;
+  trainingHoursPerSession?: number; // hours per training session
+  jobActivity?: 'desk_sedentary' | 'desk_walking' | 'physical'; // day-to-day activity besides training, used to derive `intensity`
   intensity: 'sedentary' | 'light' | 'moderate' | 'very_active' | 'extra_active';
   goal: 'bulk' | 'cut' | 'maintain';
   bulkStyle?: 'lean' | 'aggressive';

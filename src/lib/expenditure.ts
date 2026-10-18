@@ -147,6 +147,29 @@ export function getWeightTrend(logs: DailyLog[]): { dates: string[]; raw: number
 }
 
 /**
+ * Same idea as getWeightTrend, for body fat % — reuses gaussianSmooth (the
+ * function just treats bodyFat as the "weight" value, which works fine since
+ * it's a generic weighted-average smoother over a date-keyed number series).
+ */
+export function getBodyFatTrend(logs: DailyLog[]): { dates: string[]; raw: number[]; smoothed: number[] } {
+  const withBodyFat = logs
+    .filter(l => l.bodyFat != null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (withBodyFat.length === 0) return { dates: [], raw: [], smoothed: [] };
+
+  const raw = withBodyFat.map(l => l.bodyFat!);
+  const entries = withBodyFat.map(l => ({ date: l.date, weight: l.bodyFat! }));
+  const smoothedEntries = gaussianSmooth(entries);
+
+  return {
+    dates: withBodyFat.map(l => l.date.slice(5)),
+    raw,
+    smoothed: smoothedEntries.map(e => e.weight),
+  };
+}
+
+/**
  * Calculate protein streak (consecutive days hitting protein target)
  */
 export function getProteinStreak(logs: DailyLog[], targetProtein: number): number {

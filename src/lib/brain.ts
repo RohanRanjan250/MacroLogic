@@ -170,7 +170,12 @@ export function runTruthCheck(
   // error > 0 means gained more than expected → expenditure is lower than thought
   // error < 0 means gained less than expected → expenditure is higher than thought
   const calorieError = (error * 7700) / days; // kcal/day
-  const adjustment = Math.round(calorieError * -0.05 * 20); // 5% correction
+  // Bug fix: this was `* -0.05 * 20`, which multiplies out to exactly -1.0 —
+  // a full, sign-inverted correction every time this fires, not the gentle
+  // 5% nudge the comment (and the whole point of gradual learning) intended.
+  // That's what let Expenditure swing by the full ±150 clamp on nearly every
+  // check instead of easing toward the truth over many checks.
+  const adjustment = Math.round(calorieError * -0.05);
   const clamped = Math.max(-150, Math.min(150, adjustment));
   const newExp = Math.round(currentExp + clamped);
 

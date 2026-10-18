@@ -3,7 +3,7 @@
 // itself. Deliberately self-contained (doesn't share state with the Log
 // screen's own Quick tab) since it's reached via a modal route, not a tab.
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import GlassCard from '../src/components/GlassCard';
@@ -130,13 +130,22 @@ export default function QuickAddModal() {
                   </View>
                   <View style={styles.stepper}>
                     {qty > 0 && (
-                      <>
-                        <TouchableOpacity style={styles.stepperBtn} onPress={() => changeQty(food.id, qty - 1)}>
-                          <Text style={styles.stepperText}>−</Text>
-                        </TouchableOpacity>
-                        <Text style={styles.stepperValue}>{qty}x</Text>
-                      </>
+                      <TouchableOpacity style={styles.stepperBtn} onPress={() => changeQty(food.id, qty - 1)}>
+                        <Text style={styles.stepperText}>−</Text>
+                      </TouchableOpacity>
                     )}
+                    {/* The box works in the food's own unit (e.g. grams), not a
+                        raw serving multiplier — typing "105" for oats means
+                        105g, matching what the meta line above already shows. */}
+                    <TextInput
+                      style={styles.stepperInput}
+                      value={qty > 0 ? String(Math.round(qty * food.defaultQty * 10) / 10) : ''}
+                      onChangeText={t => changeQty(food.id, (parseFloat(t) || 0) / food.defaultQty)}
+                      keyboardType="decimal-pad"
+                      placeholder="0"
+                      placeholderTextColor={Colors.textMuted}
+                    />
+                    <Text style={styles.stepperX}>{food.unit}</Text>
                     <TouchableOpacity style={[styles.stepperBtn, styles.stepperBtnAdd]} onPress={() => changeQty(food.id, qty + 1)}>
                       <Text style={styles.stepperTextAdd}>+</Text>
                     </TouchableOpacity>
@@ -195,6 +204,11 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   stepperText: { color: Colors.textSecondary, fontSize: 16, fontWeight: '800' },
   stepperTextAdd: { color: Colors.accent, fontSize: 16, fontWeight: '800' },
   stepperValue: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '800', minWidth: 22, textAlign: 'center' },
+  stepperInput: {
+    color: Colors.text, fontSize: FontSize.sm, fontWeight: '800', minWidth: 34, textAlign: 'center',
+    backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, borderWidth: 1, borderColor: Colors.cardBorder, paddingVertical: 4,
+  },
+  stepperX: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700' },
 
   footer: {
     position: 'absolute', left: 0, right: 0, bottom: 0,

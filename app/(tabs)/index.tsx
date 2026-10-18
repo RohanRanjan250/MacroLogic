@@ -1,25 +1,53 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { LineChart } from 'react-native-chart-kit';
 import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
 import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety } from '../../src/lib/brain';
-import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend } from '../../src/lib/expenditure';
+import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend, getBodyFatTrend } from '../../src/lib/expenditure';
 import { useStore } from '../../src/store';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 import { useThemeColors } from '../../src/themeContext';
 
 const SCREEN_W = Dimensions.get('window').width;
 
+type ChartRange = '1W' | '1M' | '6M' | '1Y' | 'All';
+
+/** Slices a {dates,raw,smoothed} trend to the selected range and derives the
+ *  average/difference/date-range summary shown above the chart. Shared by
+ *  the weight and body-fat charts, which are otherwise identical in shape. */
+function buildChartRangeData(trend: { dates: string[]; raw: number[]; smoothed: number[] }, graphRange: ChartRange) {
+  let days = 30;
+  if (graphRange === '1W') days = 7;
+  if (graphRange === '1M') days = 30;
+  if (graphRange === '6M') days = 180;
+  if (graphRange === '1Y') days = 365;
+  if (graphRange === 'All') days = trend.dates.length;
+
+  const sliceDates = trend.dates.slice(-days);
+  const sliceSmoothed = trend.smoothed.slice(-days);
+  const sliceRaw = trend.raw.slice(-days);
+
+  const validRaw = sliceRaw.filter(r => r > 0);
+  const average = validRaw.length > 0 ? (validRaw.reduce((a, b) => a + b, 0) / validRaw.length).toFixed(1) : '—';
+  const difference = validRaw.length > 1 ? (validRaw[validRaw.length - 1] - validRaw[0]).toFixed(1) : '—';
+  const dateStr = sliceDates.length > 1 ? `${sliceDates[0]} - ${sliceDates[sliceDates.length - 1]}` : '—';
+
+  return { dates: sliceDates, smoothed: sliceSmoothed, raw: sliceRaw, average, difference, dateStr };
+}
+
 export default function DashboardScreen() {
   const Colors = useThemeColors();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
-  const { profile, dailyLogs, workoutLogs, insights, epochSnapshots, addInsight, dismissInsight, setProfile, addEpochSnapshot, updateDailyLog } = useStore();
+  const { profile, dailyLogs, workoutLogs, insights, epochSnapshots, addInsight, setProfile, addEpochSnapshot, updateDailyLog } = useStore();
 
   const expenditure = useMemo(() => calcExpenditure(dailyLogs), [dailyLogs]);
   const trend = useMemo(() => getWeightTrend(dailyLogs), [dailyLogs]);
+  const bodyFatTrend = useMemo(() => getBodyFatTrend(dailyLogs), [dailyLogs]);
   const proteinStreak = useMemo(() => getProteinStreak(dailyLogs, profile?.protein || 150), [dailyLogs, profile]);
   const calorieStreak = useMemo(() => getCalorieStreak(dailyLogs, profile?.calorieBudget || 2500), [dailyLogs, profile]);
   const waterStreak = useMemo(() => getWaterStreak(dailyLogs), [dailyLogs]);
@@ -32,7 +60,6 @@ export default function DashboardScreen() {
 
   const [graphRange, setGraphRange] = React.useState<'1W' | '1M' | '6M' | '1Y' | 'All'>('1M');
   const [showExpInfo, setShowExpInfo] = React.useState(false);
-  const [expandedInsightId, setExpandedInsightId] = React.useState<string | null>(null);
 
   useEffect(() => {
     if (!profile || dailyLogs.length < 3) return;
@@ -41,8 +68,23 @@ export default function DashboardScreen() {
     let shouldUpdateProfile = false;
     let targetsRecomputedThisRun = false;
 
+    // Keep profile.weight synced to the latest smoothed weigh-in. Protein
+    // sizing and the bulk/cut rate sizing below both key off current body
+    // weight — previously this stayed frozen at whatever was entered during
+    // onboarding, so as someone actually gained or lost weight, their
+    // protein target and surplus/deficit sizing silently went stale.
+    const latestSmoothedWeight = trend.smoothed.length
+      ? Math.round(trend.smoothed[trend.smoothed.length - 1] * 10) / 10
+      : null;
+    let workingProfile = profile;
+    if (latestSmoothedWeight != null && Math.abs(latestSmoothedWeight - profile.weight) >= 0.1) {
+      profileUpdates.weight = latestSmoothedWeight;
+      shouldUpdateProfile = true;
+      workingProfile = { ...profile, weight: latestSmoothedWeight };
+    }
+
     // Day 7: first real measurement, unlocks the rest of the system.
-    if (dailyLogs.length >= 7 && !profile.firstWeekLockout) {
+    if (dailyLogs.length >= 7 && !workingProfile.firstWeekLockout) {
       const firstWeek = dailyLogs.slice(0, 7);
       const validCals = firstWeek.filter(l => l.calories > 0);
       const validWeights = firstWeek.filter(l => l.weight != null);
@@ -54,7 +96,7 @@ export default function DashboardScreen() {
          const days = validCals.length;
          const trueTDEE = Math.round((totalCals - (weightDelta * 7700)) / days);
 
-         const recomputed = recomputeTargets(profile, trueTDEE, epochSnapshots.length);
+         const recomputed = recomputeTargets(workingProfile, trueTDEE, epochSnapshots.length);
          profileUpdates.firstWeekLockout = true;
          profileUpdates.learnedExpenditure = recomputed.tdee;
          profileUpdates.calorieBudget = recomputed.calorieBudget;
@@ -71,14 +113,14 @@ export default function DashboardScreen() {
     // else now, instead of its own separate ad hoc rewrite.
     let latestEpoch = epochSnapshots.length ? epochSnapshots[epochSnapshots.length - 1] : null;
     if (dailyLogs.length >= 21) {
-      const evalRes = evaluateEpoch(dailyLogs, workoutLogs, profile);
+      const evalRes = evaluateEpoch(dailyLogs, workoutLogs, workingProfile);
       if (evalRes && !epochSnapshots.some(e => e.id === evalRes.snapshot.id)) {
         addEpochSnapshot(evalRes.snapshot);
         latestEpoch = evalRes.snapshot;
         if (evalRes.hardBaselineLock) {
           const { snapshot, hardBaselineLock } = evalRes;
           const strategyInsight = getNextBlockStrategy(snapshot);
-          const recomputed = recomputeTargets(profile, hardBaselineLock, epochSnapshots.length + 1);
+          const recomputed = recomputeTargets(workingProfile, hardBaselineLock, epochSnapshots.length + 1);
 
           let calorieBudget = recomputed.calorieBudget;
           if (strategyInsight?.title.includes('Dirty Bulk Warning')) calorieBudget -= 200;
@@ -88,7 +130,7 @@ export default function DashboardScreen() {
           profileUpdates.learnedExpenditure = recomputed.tdee;
           profileUpdates.calorieBudget = Math.round(calorieBudget);
           profileUpdates.protein = strategyInsight?.title.includes('EMERGENCY MUSCLE SPARING')
-            ? Math.round(profile.weight * 2.6)
+            ? Math.round(workingProfile.weight * 2.6)
             : recomputed.protein;
           profileUpdates.fat = recomputed.fat;
           profileUpdates.carbs = recomputed.carbs;
@@ -98,17 +140,23 @@ export default function DashboardScreen() {
       }
     }
 
-    const newInsights = generateInsights(dailyLogs, workoutLogs, profile, epochSnapshots);
+    const newInsights = generateInsights(dailyLogs, workoutLogs, workingProfile, epochSnapshots);
     for (const ins of newInsights) {
       if (ins) addInsight(ins);
     }
 
     // Metabolic Mirror — now runs the SAME recompute path on every change,
     // not just at day-7/day-21. This is what makes the target move
-    // continuously instead of sitting frozen for ~3 weeks at a time.
-    const truth = runTruthCheck(dailyLogs, profile);
+    // continuously instead of sitting frozen for ~3 weeks at a time. It's
+    // also how weight gain/loss AND training changes actually show up here:
+    // runTruthCheck measures expenditure purely from calories-in vs.
+    // weight-trend-out, so a heavier body (or a harder training block)
+    // needing more calories to hold steady raises the measured number
+    // automatically — no separate "weight effect" or "exercise effect" term
+    // is needed, it's baked into the measurement itself.
+    const truth = runTruthCheck(dailyLogs, workingProfile);
     if (truth && truth.delta !== 0 && !targetsRecomputedThisRun) {
-      const recomputed = recomputeTargets(profile, truth.newExpenditure, epochSnapshots.length);
+      const recomputed = recomputeTargets(workingProfile, truth.newExpenditure, epochSnapshots.length);
       profileUpdates.learnedExpenditure = recomputed.tdee;
       profileUpdates.calorieBudget = recomputed.calorieBudget;
       profileUpdates.protein = recomputed.protein;
@@ -118,7 +166,7 @@ export default function DashboardScreen() {
     }
 
     // Goal safety rail — warn, then auto-correct if ignored for 7 days.
-    const safety = checkGoalSafety({ ...profile, ...profileUpdates }, latestEpoch);
+    const safety = checkGoalSafety({ ...workingProfile, ...profileUpdates }, latestEpoch);
     if (safety.warning) addInsight(safety.warning);
     if (safety.autoCorrection) addInsight(safety.autoCorrection);
     if (Object.keys(safety.profileUpdates).length > 0) {
@@ -131,9 +179,9 @@ export default function DashboardScreen() {
     }
   }, [dailyLogs.length, workoutLogs.length]);
 
-  // Active (non-dismissed) insights
-  const activeInsights = useMemo(
-    () => insights.filter(i => !i.dismissed).slice(-5),
+  // Unread insight count, for the notification bell badge
+  const unreadInsightCount = useMemo(
+    () => insights.filter(i => !i.dismissed).length,
     [insights]
   );
 
@@ -148,16 +196,6 @@ export default function DashboardScreen() {
 
   const displayExpenditure = profile?.learnedExpenditure || expenditure || 2500;
   const calDifference = consumed - displayExpenditure;
-
-  const insightColors: Record<string, { bg: string; border: string; icon: string }> = {
-    metabolic: { bg: Colors.accentDim, border: Colors.accent, icon: '🧠' },
-    deload: { bg: Colors.dangerDim, border: Colors.danger, icon: '⚠️' },
-    plateau: { bg: Colors.warningDim, border: Colors.warning, icon: '📉' },
-    nutrient: { bg: Colors.successDim, border: Colors.success, icon: '🥗' },
-    performance: { bg: Colors.accentDim, border: Colors.accentSecondary, icon: '⚡' },
-    suggestion: { bg: Colors.accentDim, border: Colors.accent, icon: '💡' },
-    'goal-safety': { bg: Colors.dangerDim, border: Colors.danger, icon: '🛡️' },
-  };
 
   // Body Composition Audit Logic
   const oldestLog = dailyLogs.length > 0 ? dailyLogs[0].date : today;
@@ -192,6 +230,7 @@ export default function DashboardScreen() {
       const newTdee = Math.round(newBmr * mult);
       await setProfile({
         ...profile,
+        weight: currentWeight,
         bmr: newBmr,
         tdee: newTdee,
         katchMcardleActive: true
@@ -256,32 +295,25 @@ export default function DashboardScreen() {
     { key: 'carbs' as const, label: 'C', color: Colors.success, target: profile?.carbs || 250 },
   ];
 
-  const chartData = useMemo(() => {
-    let days = 30;
-    if (graphRange === '1W') days = 7;
-    if (graphRange === '1M') days = 30;
-    if (graphRange === '6M') days = 180;
-    if (graphRange === '1Y') days = 365;
-    if (graphRange === 'All') days = trend.dates.length;
-
-    const sliceDates = trend.dates.slice(-days);
-    const sliceSmoothed = trend.smoothed.slice(-days);
-    const sliceRaw = trend.raw.slice(-days);
-
-    const validRaw = sliceRaw.filter(r => r > 0);
-    const average = validRaw.length > 0 ? (validRaw.reduce((a, b) => a + b, 0) / validRaw.length).toFixed(1) : '—';
-    const difference = validRaw.length > 1 ? (validRaw[validRaw.length - 1] - validRaw[0]).toFixed(1) : '—';
-    const dateStr = sliceDates.length > 1 ? `${sliceDates[0]} - ${sliceDates[sliceDates.length - 1]}` : '—';
-
-    return { dates: sliceDates, smoothed: sliceSmoothed, raw: sliceRaw, average, difference, dateStr };
-  }, [trend, graphRange]);
+  const chartData = useMemo(() => buildChartRangeData(trend, graphRange), [trend, graphRange]);
+  const bodyFatChartData = useMemo(() => buildChartRangeData(bodyFatTrend, graphRange), [bodyFatTrend, graphRange]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>
         <Text style={styles.greetingTitle}>AuraFit</Text>
-        <View style={styles.streakBadge}>
-          <Text style={styles.flameIconMini}>🎯 {calorieStreak} Days</Text>
+        <View style={styles.headerRight}>
+          <TouchableOpacity style={styles.bellBtn} onPress={() => router.push('/notifications')}>
+            <Ionicons name="notifications-outline" size={18} color={Colors.text} />
+            {unreadInsightCount > 0 && (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>{unreadInsightCount > 9 ? '9+' : unreadInsightCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <View style={styles.streakBadge}>
+            <Text style={styles.flameIconMini}>🎯 {calorieStreak} Days</Text>
+          </View>
         </View>
       </View>
 
@@ -371,7 +403,7 @@ export default function DashboardScreen() {
 
           <View style={styles.barsNumbers}>
             <View>
-              <Text style={styles.barsNumValue}>{Math.round(selectedLog?.calories || 0)}🔥</Text>
+              <Text style={styles.barsNumValue}>{Math.round(selectedLog?.calories || 0)} <Text style={styles.barsNumHeader}>CAL</Text></Text>
               <Text style={styles.barsNumTarget}>of {budget}</Text>
             </View>
             <View>
@@ -392,57 +424,20 @@ export default function DashboardScreen() {
 
       {/* Primary Stats */}
       <View style={styles.statRow}>
-        <StatCard label="Expenditure" value={displayExpenditure} unit="kcal" color={Colors.accent} icon="⚡" glow />
-        <StatCard label="Protein Streak" value={proteinStreak} unit="days" color={Colors.success} icon="🔥" />
+        <StatCard
+          label="Expenditure" value={displayExpenditure} unit="kcal" color={Colors.accent}
+          infoText={`Expenditure is what you burn at maintenance — your daily budget already adds your ${profile?.goal === 'cut' ? 'cut deficit' : profile?.goal === 'bulk' ? 'bulk surplus' : 'maintenance'} on top of it, which is why the two numbers differ.`}
+        />
+        <StatCard label="Protein Streak" value={proteinStreak} unit="days" color={Colors.success} />
       </View>
 
       {/* Core Habit Streaks */}
       <View style={[styles.statRow, { marginTop: 0 }]}>
-        <StatCard label="Water (> 3.5L)" value={waterStreak} unit="days" color={Colors.accentLight} icon="💧" />
-        <StatCard label="Creatine" value={creatineStreak} unit="days" color={Colors.warning} icon="💊" />
+        <StatCard label="Water (> 3.5L)" value={waterStreak} unit="days" color={Colors.accentLight} />
+        <StatCard label="Creatine" value={creatineStreak} unit="days" color={Colors.warning} />
       </View>
 
 
-
-      {/* ——— BRAIN INSIGHTS ——— */}
-      {activeInsights.length > 0 && (
-        <>
-          <Text style={styles.insightHeader}>🧠 Brain Insights</Text>
-          {activeInsights.map(insight => {
-            const colors = insightColors[insight.type] || insightColors.suggestion;
-            return (
-              <View
-                key={insight.id}
-                style={[styles.insightCard, { backgroundColor: colors.bg, borderColor: colors.border }]}
-              >
-                <View style={styles.insightTop}>
-                  <Text style={styles.insightIcon}>{colors.icon}</Text>
-                  <Text style={[styles.insightTitle, { color: colors.border }]}>{insight.title}</Text>
-                  <TouchableOpacity
-                    style={styles.dismissBtn}
-                    onPress={() => dismissInsight(insight.id)}
-                  >
-                    <Text style={styles.dismissText}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-                <Text style={styles.insightBody}>{insight.body}</Text>
-                {insight.details && (
-                  <>
-                    <TouchableOpacity onPress={() => setExpandedInsightId(expandedInsightId === insight.id ? null : insight.id)}>
-                      <Text style={[styles.insightWhyToggle, { color: colors.border }]}>
-                        {expandedInsightId === insight.id ? 'Hide details ▲' : 'Why? ▼'}
-                      </Text>
-                    </TouchableOpacity>
-                    {expandedInsightId === insight.id && (
-                      <Text style={styles.insightDetails}>{insight.details}</Text>
-                    )}
-                  </>
-                )}
-              </View>
-            );
-          })}
-        </>
-      )}
 
       {/* ——— EXPENDITURE GAP ——— */}
       {consumed > 0 && (
@@ -564,10 +559,61 @@ export default function DashboardScreen() {
         </GlassCard>
       )}
 
+      {/* Body Fat Trend Chart — same shape as the weight chart, same range selector */}
+      {bodyFatChartData.dates.length > 1 && (
+        <GlassCard>
+          <View style={styles.graphHeader}>
+            <View>
+              <Text style={styles.graphSmallLabel}>Body Fat — Average</Text>
+              <Text style={styles.graphStatStr}>{bodyFatChartData.average} <Text style={{ fontSize: 12 }}>%</Text></Text>
+              <Text style={styles.graphDateStr}>{bodyFatChartData.dateStr}</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.graphSmallLabel}>Difference</Text>
+              <Text style={styles.graphStatStr}>{Number(bodyFatChartData.difference) > 0 ? '+' : ''}{bodyFatChartData.difference} <Text style={{ fontSize: 12 }}>%</Text></Text>
+            </View>
+          </View>
+
+          <LineChart
+            data={{
+              labels: graphRange === '1W' ? bodyFatChartData.dates : bodyFatChartData.dates.filter((_, i) => i % Math.ceil(bodyFatChartData.dates.length / 5) === 0),
+              datasets: [
+                { data: bodyFatChartData.smoothed, color: () => Colors.warning, strokeWidth: 3 },
+                { data: bodyFatChartData.raw, color: () => Colors.textMuted, strokeWidth: 1 },
+              ],
+            }}
+            width={SCREEN_W - Spacing.lg * 2 - Spacing.lg * 2}
+            height={180}
+            withDots={false}
+            withInnerLines={false}
+            withOuterLines={false}
+            withShadow={false}
+            formatXLabel={() => graphRange === '1W' ? '' : ''}
+            withHorizontalLabels={true}
+            withVerticalLabels={graphRange === '1W'}
+            chartConfig={{
+              backgroundColor: 'transparent',
+              backgroundGradientFrom: Colors.warning,
+              backgroundGradientFromOpacity: 0.1,
+              backgroundGradientTo: Colors.bg,
+              backgroundGradientToOpacity: 0,
+              decimalPlaces: 1,
+              color: () => Colors.warning,
+              labelColor: () => Colors.textMuted,
+              propsForBackgroundLines: { stroke: Colors.border },
+              fillShadowGradientOpacity: 0,
+              fillShadowGradientToOpacity: 0,
+            }}
+            bezier
+            style={{ marginLeft: -16, marginTop: 16 }}
+          />
+        </GlassCard>
+      )}
+
       {/* Auto-adjustment notice */}
       {autoAdj?.shouldAdjust && (
-        <GlassCard glow>
-          <Text style={styles.adjustTitle}>📊 Budget Adjustment</Text>
+        <GlassCard>
+          <Text style={styles.adjustTitle}>Budget Adjustment</Text>
           <Text style={styles.adjustText}>{autoAdj.reason}</Text>
           <Text style={styles.adjustNew}>New budget: {autoAdj.newBudget} kcal</Text>
         </GlassCard>
@@ -583,6 +629,16 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   content: { padding: Spacing.lg, paddingTop: 60 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
   greetingTitle: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bellBtn: {
+    width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.surface,
+    borderWidth: 1, borderColor: Colors.borderLight, alignItems: 'center', justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8,
+    backgroundColor: Colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
+  },
+  bellBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
   streakBadge: { backgroundColor: Colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.borderLight },
   flameIconMini: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
 
@@ -615,6 +671,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   barsNumbers: { width: 92, gap: 14, justifyContent: 'center' },
   barsNumValue: { color: Colors.text, fontSize: FontSize.lg, fontWeight: '800', textAlign: 'right' },
   barsNumTarget: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600', textAlign: 'right' },
+  barsNumHeader: { fontSize: FontSize.xs, fontWeight: '900' },
   calendarScrollerItem: { alignItems: 'center', gap: 8 },
   calendarDayText: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700' },
   calendarCircleIcon: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
@@ -634,7 +691,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   insightWhyToggle: { fontSize: FontSize.xs, fontWeight: '700', marginTop: 8 },
   insightDetails: { color: Colors.textMuted, fontSize: FontSize.xs, lineHeight: 18, marginTop: 6, fontStyle: 'italic' },
 
-  statRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm },
+  statRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm, alignItems: 'flex-start' },
 
   cardTitle: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.md },
   infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' },
