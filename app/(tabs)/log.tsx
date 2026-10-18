@@ -4,6 +4,7 @@ import {
   KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions, LayoutAnimation,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
 import { useThemeColors, useGradients } from '../../src/themeContext';
 import { useStore, FoodEntry, DailyLog } from '../../src/store';
@@ -372,7 +373,7 @@ export default function LogScreen() {
       {/* Water */}
       <GlassCard>
         <View style={styles.waterHeader}>
-          <Text style={styles.sectionTitle}>💧 Water</Text>
+          <Text style={styles.sectionTitle}>Water</Text>
           <Text style={styles.waterAmount}>{currentWaterLiters.toFixed(2)} / 3.0 L</Text>
         </View>
         <ProgressBar value={currentWaterLiters / 3.0} color="#38BDF8" />
@@ -482,15 +483,10 @@ export default function LogScreen() {
               </View>
             );
           })}
-          {activeTileCount > 0 && (
-            <View style={styles.quickSyncRow}>
-              <View style={styles.quickSyncDetails}>
-                <Text style={styles.quickSyncItems}>{activeTileCount} items pending</Text>
-                <Text style={styles.quickSyncCals}>{tileTotals.calories} kcal total</Text>
-              </View>
-              <SquircleButton title="Add Selection" variant="success" onPress={() => { syncTiles(); }} style={{ flex: 1 }} />
-            </View>
-          )}
+          {/* Floats as a fixed bar at the bottom of the screen instead (see
+              quickSyncRow render below the ScrollView) — with many frequent
+              foods, this used to sit below the fold until the user scrolled
+              all the way down past every tile. */}
         </>
       ) : (
         <View style={{ padding: Spacing.lg }}>
@@ -633,7 +629,8 @@ export default function LogScreen() {
             style={[styles.restDayBtn, todayLog.isRestDay && styles.restDayBtnActive]}
             onPress={toggleRestDay}
           >
-            <Text style={styles.restDayText}>{todayLog.isRestDay ? '😴 Rest' : '🏋️'}</Text>
+            <Ionicons name={todayLog.isRestDay ? 'bed-outline' : 'barbell-outline'} size={16} color={todayLog.isRestDay ? Colors.warning : Colors.textSecondary} />
+            {todayLog.isRestDay && <Text style={styles.restDayText}>Rest</Text>}
           </TouchableOpacity>
         </View>
 
@@ -668,8 +665,20 @@ export default function LogScreen() {
         {/* Active section content */}
         {sectionContent[activeSection]()}
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: activeSection === 'quick' && activeTileCount > 0 ? 100 : 40 }} />
       </ScrollView>
+
+      {/* Fixed "Add Selection" bar for Quick Log — stays visible without
+          scrolling, regardless of how many frequent-food tiles there are. */}
+      {activeSection === 'quick' && activeTileCount > 0 && (
+        <View style={styles.quickSyncRow}>
+          <View style={styles.quickSyncDetails}>
+            <Text style={styles.quickSyncItems}>{activeTileCount} items pending</Text>
+            <Text style={styles.quickSyncCals}>{tileTotals.calories} kcal total</Text>
+          </View>
+          <SquircleButton title="Add Selection" variant="success" onPress={() => { syncTiles(); }} style={{ flex: 1 }} />
+        </View>
+      )}
 
       {/* Weight Popup */}
       <Modal visible={showWeightPopup} transparent animationType="fade">
@@ -782,7 +791,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
   date: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', marginTop: 4 },
 
-  restDayBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1.5, borderColor: Colors.border },
+  restDayBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1.5, borderColor: Colors.border },
   restDayBtnActive: { borderColor: Colors.warning, backgroundColor: Colors.warningDim },
   restDayText: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },
 
@@ -835,7 +844,12 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, borderWidth: 1, borderColor: Colors.border, paddingVertical: 4, marginHorizontal: 4,
   },
   stepperValue: { width: 30, textAlign: 'center', color: Colors.text, fontSize: FontSize.md, fontWeight: '800' },
-  quickSyncRow: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.surfaceLight },
+  quickSyncRow: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
+    flexDirection: 'row', alignItems: 'center',
+    padding: Spacing.md, paddingBottom: 36,
+    borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.surfaceLight,
+  },
   quickSyncDetails: { marginRight: Spacing.md },
   quickSyncItems: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '800', textTransform: 'uppercase' },
   quickSyncCals: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '900' },

@@ -8,27 +8,36 @@ import SyncManager from '../src/components/SyncManager';
 import { View, ActivityIndicator } from 'react-native';
 
 function RootNavigation() {
-  const { profile, loaded } = useStore();
-  const { session, skipped, loading: authLoading } = useAuth();
+  const { profile, loaded, setProfile } = useStore();
+  const { session, loading: authLoading } = useAuth();
   const { colors: Colors, mode } = useTheme();
   const router = useRouter();
   const segments = useSegments();
+
+  // Google sign-in gives us a display name for free — fill it in once a
+  // profile exists and doesn't already have one (covers both: a returning
+  // user whose profile predates this, and a freshly onboarded one, since
+  // onboarding itself never asks for a name).
+  useEffect(() => {
+    if (!session || !profile || profile.name) return;
+    const googleName = session.user.user_metadata?.full_name || session.user.user_metadata?.name;
+    if (googleName) setProfile({ ...profile, name: googleName });
+  }, [session, profile]);
 
   useEffect(() => {
     if (!loaded || authLoading) return;
 
     const isOnboarding = segments[0] === 'onboarding';
     const isSignIn = segments[0] === 'sign-in';
-    const signedInOrSkipped = !!session || skipped;
 
-    if (!signedInOrSkipped) {
+    if (!session) {
       if (!isSignIn) router.replace('/sign-in');
     } else if (!profile?.onboardingComplete) {
       if (!isOnboarding) router.replace('/onboarding');
     } else if (isOnboarding || isSignIn) {
       router.replace('/(tabs)');
     }
-  }, [loaded, authLoading, session, skipped, profile?.onboardingComplete, segments]);
+  }, [loaded, authLoading, session, profile?.onboardingComplete, segments]);
 
   if (!loaded || authLoading) {
     return (
@@ -50,6 +59,7 @@ function RootNavigation() {
         }}
       >
         <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
+        <Stack.Screen name="auth-callback" options={{ animation: 'fade' }} />
         <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="quick-add" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />

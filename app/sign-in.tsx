@@ -1,16 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
-import { router } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Image } from 'react-native';
 import { useAuth } from '../src/auth';
 import { Spacing, FontSize, ColorPalette } from '../src/theme';
-import { useThemeColors, useGradients } from '../src/themeContext';
+import { useThemeColors } from '../src/themeContext';
 
 export default function SignInScreen() {
   const Colors = useThemeColors();
-  const Gradients = useGradients();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
-  const { signInWithGoogle, skipSignIn } = useAuth();
+  const { signInWithGoogle } = useAuth();
   const [loading, setLoading] = useState(false);
 
   const handleGoogle = async () => {
@@ -22,16 +19,11 @@ export default function SignInScreen() {
     // redirects automatically; nothing else to do here.
   };
 
-  const handleSkip = async () => {
-    await skipSignIn();
-    router.replace('/');
-  };
-
   return (
     <View style={styles.container}>
-      <LinearGradient colors={Gradients.peacock} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.logoCircle}>
-        <Text style={styles.logoText}>🍎</Text>
-      </LinearGradient>
+      <View style={styles.logoCircle}>
+        <Image source={require('../assets/images/adaptive-icon.png')} style={styles.logoImage} resizeMode="contain" />
+      </View>
       <Text style={styles.title}>AuraFit</Text>
       <Text style={styles.subtitle}>Sign in to sync your logs and progress across devices.</Text>
 
@@ -40,19 +32,18 @@ export default function SignInScreen() {
         <Text style={styles.googleText}>{loading ? 'Signing in…' : 'Continue with Google'}</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity onPress={handleSkip} style={{ marginTop: Spacing.lg }}>
-        <Text style={styles.skipText}>Continue without signing in</Text>
-      </TouchableOpacity>
-
-      <Text style={styles.footnote}>Your data is stored on this device either way — signing in just keeps it backed up and in sync.</Text>
+      <Text style={styles.footnote}>Sign-in is required to use AuraFit — it keeps your data backed up and synced across devices.</Text>
     </View>
   );
 }
 
 const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
-  logoCircle: { width: 88, height: 88, borderRadius: 44, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.lg },
-  logoText: { fontSize: 40 },
+  logoCircle: {
+    width: 96, height: 96, borderRadius: 48, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.lg,
+    backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.cardBorder,
+  },
+  logoImage: { width: 56, height: 56 },
   title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800', marginBottom: Spacing.sm },
   subtitle: { color: Colors.textSecondary, fontSize: FontSize.md, textAlign: 'center', marginBottom: Spacing.xl, lineHeight: 22 },
   googleBtn: {
@@ -63,6 +54,5 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   },
   googleIcon: { fontSize: FontSize.lg, fontWeight: '800', color: '#4285F4' },
   googleText: { color: '#1F1F1F', fontSize: FontSize.md, fontWeight: '700' },
-  skipText: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', textDecorationLine: 'underline' },
   footnote: { color: Colors.textMuted, fontSize: FontSize.xs, textAlign: 'center', marginTop: Spacing.xl, lineHeight: 18, paddingHorizontal: Spacing.lg },
 });

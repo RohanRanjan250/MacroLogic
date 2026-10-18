@@ -11,6 +11,7 @@ import { useStore } from '../../src/store';
 import { useAuth } from '../../src/auth';
 import { useTheme } from '../../src/themeContext';
 import { healthPlatformLabel } from '../../src/lib/health';
+import { requestNotificationPermissions, cancelAllReminders, scheduleWeighInReminders } from '../../src/lib/notifications';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 
 interface RowDef {
@@ -27,11 +28,27 @@ export default function SettingsScreen() {
   const {
     profile, dailyLogs, workoutLogs, frequentFoods,
     addDailyLog, addWorkoutLog, updateFrequentFoods, addEpochSnapshot,
-    clearAll,
+    clearAll, setProfile,
   } = useStore();
   const { session, signOut } = useAuth();
 
   const [seedLoading, setSeedLoading] = useState(false);
+
+  const toggleNotifications = async (value: boolean) => {
+    if (!profile) return;
+    if (value) {
+      const granted = await requestNotificationPermissions();
+      if (!granted) {
+        Alert.alert('Permission needed', 'Allow notifications for AuraFit in your phone settings to turn this on.');
+        return;
+      }
+      await scheduleWeighInReminders();
+      await setProfile({ ...profile, notificationsEnabled: true });
+    } else {
+      await cancelAllReminders();
+      await setProfile({ ...profile, notificationsEnabled: false });
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert('Log out?', "Your data stays on this device either way — you just won't sync until you sign back in.", [
@@ -134,17 +151,25 @@ export default function SettingsScreen() {
       {renderGroup('Account', accountRows)}
       {renderGroup('Nutrition', nutritionRows)}
 
-      {/* Preferences — dark mode switch */}
+      {/* Preferences — dark mode + reminder notifications */}
       <View style={{ marginBottom: Spacing.lg }}>
         <Text style={styles.groupTitle}>Preferences</Text>
         <GlassCard style={{ padding: 0 }}>
-          <View style={[styles.row, { borderBottomWidth: 0 }]}>
+          <View style={styles.row}>
             <View style={styles.rowIcon}><Ionicons name={mode === 'dark' ? 'moon-outline' : 'sunny-outline'} size={18} color={Colors.text} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.rowLabel}>Dark Mode</Text>
               <Text style={styles.rowSub}>{mode === 'dark' ? 'On' : 'Off'}</Text>
             </View>
             <Switch value={mode === 'dark'} onValueChange={toggleMode} trackColor={{ false: Colors.border, true: Colors.accent }} thumbColor="#fff" />
+          </View>
+          <View style={[styles.row, { borderBottomWidth: 0 }]}>
+            <View style={styles.rowIcon}><Ionicons name="notifications-outline" size={18} color={Colors.text} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>Reminders</Text>
+              <Text style={styles.rowSub}>Meal nudges, weigh-in days, body comp audits</Text>
+            </View>
+            <Switch value={!!profile?.notificationsEnabled} onValueChange={toggleNotifications} trackColor={{ false: Colors.border, true: Colors.accent }} thumbColor="#fff" />
           </View>
         </GlassCard>
       </View>

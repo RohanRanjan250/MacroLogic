@@ -6,16 +6,16 @@ import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import GlassCard from '../src/components/GlassCard';
 
-const INSIGHT_COLORS: Record<BrainInsight['type'], { bgKey: 'accentDim' | 'dangerDim' | 'warningDim' | 'successDim'; borderKey: 'accent' | 'danger' | 'warning' | 'success' | 'accentSecondary'; icon: string }> = {
-  metabolic: { bgKey: 'accentDim', borderKey: 'accent', icon: '🧠' },
-  deload: { bgKey: 'dangerDim', borderKey: 'danger', icon: '⚠️' },
-  plateau: { bgKey: 'warningDim', borderKey: 'warning', icon: '📉' },
-  nutrient: { bgKey: 'successDim', borderKey: 'success', icon: '🥗' },
-  performance: { bgKey: 'accentDim', borderKey: 'accentSecondary', icon: '⚡' },
-  suggestion: { bgKey: 'accentDim', borderKey: 'accent', icon: '💡' },
-  'goal-safety': { bgKey: 'dangerDim', borderKey: 'danger', icon: '🛡️' },
-  'regional-fat': { bgKey: 'warningDim', borderKey: 'warning', icon: '📍' },
-  imbalance: { bgKey: 'warningDim', borderKey: 'warning', icon: '⚖️' },
+const INSIGHT_COLORS: Record<BrainInsight['type'], { bgKey: 'accentDim' | 'dangerDim' | 'warningDim' | 'successDim'; borderKey: 'accent' | 'danger' | 'warning' | 'success' | 'accentSecondary' }> = {
+  metabolic: { bgKey: 'accentDim', borderKey: 'accent' },
+  deload: { bgKey: 'dangerDim', borderKey: 'danger' },
+  plateau: { bgKey: 'warningDim', borderKey: 'warning' },
+  nutrient: { bgKey: 'successDim', borderKey: 'success' },
+  performance: { bgKey: 'accentDim', borderKey: 'accentSecondary' },
+  suggestion: { bgKey: 'accentDim', borderKey: 'accent' },
+  'goal-safety': { bgKey: 'dangerDim', borderKey: 'danger' },
+  'regional-fat': { bgKey: 'warningDim', borderKey: 'warning' },
+  imbalance: { bgKey: 'warningDim', borderKey: 'warning' },
 };
 
 export default function NotificationsScreen() {
@@ -56,7 +56,6 @@ export default function NotificationsScreen() {
                 ]}
               >
                 <View style={styles.cardTop}>
-                  <Text style={styles.cardIcon}>{c.icon}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{insight.title}</Text>
                     <Text style={styles.cardDate}>{insight.date}</Text>
@@ -106,7 +105,6 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   card: { borderRadius: BorderRadius.lg, borderWidth: 1, padding: Spacing.md },
   cardDismissed: { opacity: 0.5 },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.sm },
-  cardIcon: { fontSize: 20 },
   cardTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '800' },
   cardDate: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600', marginTop: 2 },
   dismissBtn: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },

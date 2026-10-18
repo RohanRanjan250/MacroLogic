@@ -61,7 +61,7 @@ export default function SquircleButton({
   const fontSize = { sm: FontSize.sm, md: FontSize.md, lg: FontSize.lg }[size];
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
+    <Animated.View style={[style, { transform: [{ scale }] }]}>
       <TouchableOpacity
         onPress={onPress}
         onPressIn={onPressIn}
@@ -70,10 +70,9 @@ export default function SquircleButton({
         activeOpacity={0.85}
         style={[
           styles.btn,
-          { backgroundColor: bgColor, paddingVertical: padV, paddingHorizontal: padH },
+          { backgroundColor: bgColor, paddingVertical: padV, paddingHorizontal: padH, width: '100%' },
           borderStyle,
           disabled && styles.disabled,
-          style,
         ]}
       >
         {loading ? (

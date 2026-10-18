@@ -38,6 +38,8 @@ export interface Profile {
   lastManualPlanEditDate?: string; // stamped whenever the user edits goal/calories themselves — cancels a pending warning
   // Health Connect (Android) / Apple Health (iOS) bridge — see src/lib/health.ts
   healthSyncEnabled?: boolean;
+  // Local reminder notifications — see src/lib/notifications.ts
+  notificationsEnabled?: boolean;
 }
 
 export interface FoodEntry {
@@ -322,7 +324,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (w) setWorkoutLogs(JSON.parse(w));
         if (f) setFrequentFoods(JSON.parse(f));
-        if (ins) setInsights(JSON.parse(ins));
+        if (ins) {
+          // Insight titles used to be saved with a leading emoji baked in
+          // (e.g. "🧠 Metabolic Mirror") — stripping emoji from brain.ts only
+          // affects NEWLY generated insights, not ones already persisted
+          // here, so clean up old records on load too.
+          const parsedIns = JSON.parse(ins).map((i: BrainInsight) => ({
+            ...i,
+            title: i.title.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}️]+\s*/u, ''),
+          }));
+          setInsights(parsedIns);
+        }
         if (eps) setEpochSnapshots(JSON.parse(eps));
       } catch (e) {
         console.error('Store load error:', e);

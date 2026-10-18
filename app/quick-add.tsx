@@ -110,7 +110,7 @@ export default function QuickAddModal() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>⚡ Quick Add</Text>
+        <Text style={styles.title}>Quick Add</Text>
         <TouchableOpacity style={styles.closeBtn} onPress={close}>
           <Text style={styles.closeIcon}>✕</Text>
         </TouchableOpacity>
@@ -176,7 +176,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingTop: 20, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md,
+    paddingTop: 60, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.md,
   },
   title: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800' },
   closeBtn: {

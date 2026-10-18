@@ -128,7 +128,7 @@ export function calculatePlan(input: PlanInput): PlanResult {
  *  deficit (cut) magnitude for a given style — also used by brain.ts's
  *  checkGoalSafety to know what "safe" means without duplicating the numbers. */
 export function getSafeRateRange(goal: 'bulk' | 'cut', style: 'lean' | 'aggressive'): { min: number; max: number } {
-  if (goal === 'bulk') return style === 'aggressive' ? { min: 300, max: 600 } : { min: 150, max: 350 };
+  if (goal === 'bulk') return style === 'aggressive' ? { min: 400, max: 600 } : { min: 200, max: 400 };
   return style === 'aggressive' ? { min: 500, max: 1000 } : { min: 250, max: 500 };
 }
 

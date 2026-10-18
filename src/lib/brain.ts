@@ -585,7 +585,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
       id: `strategy-ms-${snapshot.id}`,
       date: snapshot.endDate,
       type: 'suggestion',
-      title: '⚠️ EMERGENCY MUSCLE SPARING',
+      title: 'EMERGENCY MUSCLE SPARING',
       body: 'You are losing weight, but your Skeletal Muscle Mass is degrading. Stop the cut immediately. Move to Maintenance calories and bump active Protein Intake tracking target to 2.6g/kg.',
     };
   }
@@ -597,7 +597,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
         id: `strategy-qscore-${snapshot.id}`,
         date: snapshot.endDate,
         type: 'suggestion',
-        title: '🏆 Holy Grail Bulk Detected',
+        title: 'Holy Grail Bulk Detected',
         body: `Your Quality Score is ${qualityScore}. You are synthesizing muscle mass significantly faster than adipose fat tissue. MAINTAIN EVERYTHING exactly as it is right now.`,
       };
     }
@@ -606,7 +606,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
         id: `strategy-qscore-${snapshot.id}`,
         date: snapshot.endDate,
         type: 'suggestion',
-        title: '📊 Standard Productive Bulk',
+        title: 'Standard Productive Bulk',
         body: `Quality Score: ${qualityScore}. You are accumulating standard balanced tissue gains. Stay the course and keep increasing gym volume to push ratio higher.`,
       };
     }
@@ -615,7 +615,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
         id: `strategy-qscore-${snapshot.id}`,
         date: snapshot.endDate,
         type: 'suggestion',
-        title: '🍔 Dirty Bulk Warning',
+        title: 'Dirty Bulk Warning',
         body: `Quality Score: ${qualityScore}. Fat gain is severely outpacing muscle growth. AUTOMATIC ACTION: We are restricting your next epoch by 200 kcal strictly through dietary fats to tighten your composition.`,
       };
     }
@@ -626,7 +626,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
       id: `strategy-${snapshot.id}`,
       date: snapshot.endDate,
       type: 'suggestion',
-      title: '🛡️ Next Block: High Fatigue Detected',
+      title: 'Next Block: High Fatigue Detected',
       body: 'Your fatigue over the last 21 days was extremely high. For the next block, add 20g of Fats for hormonal support and consider shifting to a 4-day split for recovery.',
     };
   }
@@ -636,7 +636,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
       id: `strategy-${snapshot.id}`,
       date: snapshot.endDate,
       type: 'suggestion',
-      title: '🚨 Next Block: Rapid Gain',
+      title: 'Next Block: Rapid Gain',
       body: 'Weight is increasing too fast. For the next block, reduce fats by 200 kcal and add 15 minutes of "Cardio Debt" daily.',
     };
   }
@@ -646,7 +646,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
       id: `strategy-${snapshot.id}`,
       date: snapshot.endDate,
       type: 'suggestion',
-      title: '⚡ Next Block: Stagnant Strength (dV/dt ~ 0)',
+      title: 'Next Block: Stagnant Strength (dV/dt ~ 0)',
       body: 'Your strength velocity has stalled despite eating enough. For the next block, bump carbs by 150 kcal and start with a 1-week 20% deload.',
     };
   }
@@ -656,7 +656,7 @@ export function getNextBlockStrategy(snapshot: EpochSnapshot): BrainInsight | nu
       id: `strategy-${snapshot.id}`,
       date: snapshot.endDate,
       type: 'suggestion',
-      title: '✅ Next Block: Sweet Spot',
+      title: 'Next Block: Sweet Spot',
       body: 'All metrics are completely locked in. Perfect Purity Ratio. MAINTAIN current expenditure baseline and keep grinding.',
     };
   }
@@ -675,7 +675,7 @@ export function checkDeepRecovery(epochSnapshots: EpochSnapshot[]): BrainInsight
       id: `deep-recovery-${Date.now()}`,
       date: new Date().toISOString().split('T')[0],
       type: 'suggestion',
-      title: '🆘 DEEP RECOVERY MODE INITIATED',
+      title: 'DEEP RECOVERY MODE INITIATED',
       body: 'Rohan, you have stalled/regressed for 42 consecutive days. High fatigue + no strength gains. AI Diagnosis: Your nervous system is overtaxed. Move Pull-day to Thursday for the next 21 days to allow total recovery.',
     };
   }
@@ -702,7 +702,7 @@ export function generateInsights(
       id: `metabolic-${today}`,
       date: today,
       type: 'metabolic',
-      title: '🧠 Metabolic Mirror',
+      title: 'Metabolic Mirror',
       body: truth.explanation,
       details: `Compares your actual trend-weight change over the last ~14 days against what your logged calories should have produced at your previous expenditure estimate (${(profile.learnedExpenditure || profile.tdee)} kcal). The gap between predicted and actual becomes a ${truth.delta > 0 ? '+' : ''}${truth.delta} kcal/day correction, capped at ±150/check so one noisy window can't swing it too far at once.`,
     });
@@ -715,7 +715,7 @@ export function generateInsights(
       id: `deload-${today}`,
       date: today,
       type: 'deload',
-      title: deload.type === 'cns_fatigue' ? '🧠 CNS Fatigue Detected' : '⚠️ Deload Recommended',
+      title: deload.type === 'cns_fatigue' ? 'CNS Fatigue Detected' : 'Deload Recommended',
       body: deload.reason,
     });
   }
@@ -727,7 +727,7 @@ export function generateInsights(
       id: `plateau-${today}`,
       date: today,
       type: 'plateau',
-      title: '📉 Plateau Detected',
+      title: 'Plateau Detected',
       body: plateau.suggestion,
       details: `Trend weight has moved less than 0.15kg over the last 10 days (Gaussian-smoothed to filter out day-to-day water/sodium noise). ${plateau.extraCalories > 0 ? `Suggested addition (${plateau.extraCalories} kcal) is half the gap between your current trend and your target ${profile.bulkStyle || ''} bulk rate.` : `Suggested reduction (${plateau.extraCalories} kcal) is a standard first-step cut correction.`}`,
     });
@@ -740,7 +740,7 @@ export function generateInsights(
       id: `nutrient-${gap.nutrient}-${today}`,
       date: today,
       type: 'nutrient',
-      title: `🥗 Low ${gap.nutrient}`,
+      title: `Low ${gap.nutrient}`,
       body: gap.suggestion,
     });
   }
@@ -752,7 +752,7 @@ export function generateInsights(
       id: `perf-${corr.dayOfWeek}-${today}`,
       date: today,
       type: 'performance',
-      title: '⚡ Performance Pattern',
+      title: 'Performance Pattern',
       body: corr.insight,
     });
   }
@@ -1024,7 +1024,7 @@ export function checkGoalSafety(
     return {
       warning: {
         id: `goal-safety-${today}`, date: today, type: 'goal-safety',
-        title: reason === 'overeating' ? '⚠️ Gaining Too Fast' : '📅 Behind Schedule',
+        title: reason === 'overeating' ? 'Gaining Too Fast' : 'Behind Schedule',
         body, details,
       },
       autoCorrection: null,
@@ -1045,7 +1045,7 @@ export function checkGoalSafety(
           warning: null,
           autoCorrection: {
             id: `goal-safety-autocap-${today}`, date: today, type: 'goal-safety',
-            title: '🛡️ Calories Auto-Capped',
+            title: 'Calories Auto-Capped',
             body: `You didn't change anything after the warning, so we capped your daily budget to ${cappedBudget} kcal — the safe max for a ${style} bulk — to stop the excess fat gain.`,
             details: `Previous budget: ${profile.calorieBudget} kcal. New budget = learned expenditure (${baseExp}) + safe max surplus (${safeSurplus}).`,
           },
@@ -1064,7 +1064,7 @@ export function checkGoalSafety(
           warning: null,
           autoCorrection: {
             id: `goal-safety-autoextend-${today}`, date: today, type: 'goal-safety',
-            title: '🛡️ Timeline Auto-Extended',
+            title: 'Timeline Auto-Extended',
             body: `You didn't change anything after the warning, so we pushed your timeline to ${newTargetMonths} months — the earliest date you can still hit safely from here.`,
             details: `Previous timeline: ${profile.targetMonths} months from ${profile.goalSetDate}. Recalculated from the remaining ${remainingChange.toFixed(1)}kg at the safe max rate for a ${style} ${profile.goal}.`,
           },

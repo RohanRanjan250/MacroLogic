@@ -67,6 +67,32 @@ All macro values in grams. Calories in kcal. Vitamins: A in mcg, C in mg, D in m
 Indian labels usually list "Saturated Fat" directly (use it for satFat) and often "Added Sugar" separately from total sugar (use it for addedSugar) — read those exact fields when present rather than estimating.
 If a value is not on the label, use 0. Read the label carefully.`;
 
+/**
+ * Generic one-shot text prompt — returns the raw text response, or null if
+ * Gemini isn't configured or the call fails. Used by callers that need their
+ * own JSON schema (e.g. voiceWorkout.ts parsing a spoken set description)
+ * without duplicating the endpoint/key/thinking-disable plumbing here.
+ */
+export async function callGeminiText(prompt: string): Promise<string | null> {
+  if (!isGeminiConfigured) return null;
+  try {
+    const body = {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 512, ...FAST_EXTRACTION_CONFIG },
+    };
+    const response = await fetch(`${GEMINI_ENDPOINT}?key=${API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return extractText(data) || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function estimateMacros(foodDescription: string): Promise<MacroResult> {
   console.log('[Gemini] Estimating macros for:', foodDescription);
   if (!isGeminiConfigured) return mockEstimate(foodDescription);

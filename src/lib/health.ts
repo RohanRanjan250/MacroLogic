@@ -7,6 +7,7 @@
 // top-level require would crash the whole app on startup. Real use requires
 // a custom dev build (`eas build --profile development`) — see app/health-sync.tsx.
 import { Platform } from 'react-native';
+import { isExpoGo } from './expoGoGuard';
 
 export interface HealthReading {
   weight?: number;  // kg
@@ -25,6 +26,7 @@ export function isHealthSupported(): boolean {
 }
 
 export async function isHealthAvailable(): Promise<boolean> {
+  if (isExpoGo()) return false; // don't even attempt it — see expoGoGuard.ts
   try {
     if (Platform.OS === 'android') {
       const hc = require('react-native-health-connect');
@@ -42,6 +44,7 @@ export async function isHealthAvailable(): Promise<boolean> {
 }
 
 export async function requestHealthPermissions(): Promise<boolean> {
+  if (isExpoGo()) return false;
   try {
     if (Platform.OS === 'android') {
       const hc = require('react-native-health-connect');
@@ -71,6 +74,7 @@ export async function requestHealthPermissions(): Promise<boolean> {
  * asking the user for the missing one).
  */
 export async function readLatestBodyComposition(): Promise<HealthReading> {
+  if (isExpoGo()) return {};
   try {
     if (Platform.OS === 'android') {
       const hc = require('react-native-health-connect');

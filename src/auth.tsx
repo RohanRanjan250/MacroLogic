@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { makeRedirectUri } from 'expo-auth-session';
@@ -8,30 +7,20 @@ import { supabase, isSupabaseConfigured } from './lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
 
-const SKIP_KEY = 'aurafit_skipped_signin';
-
 interface AuthContextValue {
   session: Session | null;
   loading: boolean;
-  /** True once the user has chosen "Continue without signing in" — lets the
-   *  sign-in gate step aside without actually being signed in. Cleared the
-   *  moment a real session exists. */
-  skipped: boolean;
   signInWithGoogle: () => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
-  skipSignIn: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [skipped, setSkipped] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    AsyncStorage.getItem(SKIP_KEY).then(v => { if (v === '1') setSkipped(true); });
-
     if (!isSupabaseConfigured) { setLoading(false); return; }
 
     supabase.auth.getSession().then(({ data }) => {
@@ -44,11 +33,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => listener.subscription.unsubscribe();
-  }, []);
-
-  const skipSignIn = useCallback(async () => {
-    setSkipped(true);
-    await AsyncStorage.setItem(SKIP_KEY, '1');
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -84,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, loading, skipped, signInWithGoogle, signOut, skipSignIn }}>
+    <AuthContext.Provider value={{ session, loading, signInWithGoogle, signOut }}>
       {children}
     </AuthContext.Provider>
   );

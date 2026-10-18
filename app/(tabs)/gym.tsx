@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
   Alert, Modal, Dimensions, Vibration,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
 import { useThemeColors, useGradients } from '../../src/themeContext';
 import { useStore, WorkoutLog, ExerciseLog, WorkoutSet } from '../../src/store';
@@ -10,6 +11,7 @@ import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import { getExercisesByCategory, getExercisesByMuscle, getExerciseById, Exercise } from '../../src/lib/exercises';
 import { getGymStreak } from '../../src/lib/expenditure';
+import { isVoiceRecognitionSupported, ParsedWorkoutVoice } from '../../src/lib/voiceWorkout';
 import { LinearGradient } from 'expo-linear-gradient';
 
 const SCREEN_W = Dimensions.get('window').width;
@@ -27,6 +29,9 @@ export default function GymScreen() {
   const [showTimer, setShowTimer] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(90);
   const timerRef = useRef<any>(null);
+  // Checked once — true only inside a real dev build where the native speech
+  // module actually exists; stays false (no crash) in Expo Go.
+  const [voiceSupported] = useState(() => isVoiceRecognitionSupported());
 
   // More exercises modal
   const [showMoreExercises, setShowMoreExercises] = useState(false);
@@ -215,6 +220,34 @@ export default function GymScreen() {
     if (swapIdx === null) setShowMoreExercises(false);
   };
 
+  const handleVoiceParsed = (result: ParsedWorkoutVoice) => {
+    const sets: WorkoutSet[] = result.sets.map(s => ({ weight: s.weight, reps: s.reps, rpe: s.rpe }));
+    const exerciseId = result.exercise?.id || `voice_${result.spokenName.toLowerCase().replace(/\s+/g, '_')}`;
+    const exerciseName = result.exercise?.name || result.spokenName.replace(/\b\w/g, c => c.toUpperCase());
+
+    setActiveExercises(prev => {
+      const idx = prev.findIndex(e => e.exerciseId === exerciseId);
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = { ...updated[idx], sets: [...updated[idx].sets, ...sets] };
+        return updated;
+      }
+      return [...prev, { exerciseId, exerciseName, sets }];
+    });
+    startRestTimer(90);
+    Alert.alert('Voice logged', `${exerciseName}: ${sets.length} set${sets.length > 1 ? 's' : ''} added. Review below, then tap Save Workout.`);
+  };
+
+  const renderVoiceLogButton = () => {
+    if (!voiceSupported) return null;
+    try {
+      const VoiceLogButton = require('../../src/components/VoiceLogButton').default;
+      return <VoiceLogButton onParsed={handleVoiceParsed} />;
+    } catch {
+      return null;
+    }
+  };
+
   const addSet = (exIdx: number) => {
     const updated = [...activeExercises];
     const lastSet = updated[exIdx].sets[updated[exIdx].sets.length - 1];
@@ -258,7 +291,7 @@ export default function GymScreen() {
     await addWorkoutLog(workout);
     await updateDailyLog(today, { isRestDay: false });
     setActiveExercises([]);
-    Alert.alert('💪 Workout Saved', 'Great session! Keep pushing.');
+    Alert.alert('Workout Saved', 'Great session! Keep pushing.');
   };
 
   // Volume chart
@@ -292,7 +325,7 @@ export default function GymScreen() {
           <Text style={styles.title}>Gym Tracker</Text>
           <TouchableOpacity onPress={() => setShowCalendar(true)}>
             <View style={styles.streakBadge}>
-              <Text style={styles.flameIconMini}>🎯 {gymStreak} Days</Text>
+              <Text style={styles.flameIconMini}>{gymStreak} Days</Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -306,7 +339,7 @@ export default function GymScreen() {
               onPress={() => { setPplType(type); setActiveExercises([]); setShowPast(false); setSelectedPastDate(null); }}
             >
               <Text style={[styles.pplTabText, pplType === type && styles.pplTabTextActive]}>
-                {type === 'push' ? '🏋️ Push' : type === 'pull' ? '🏗️ Pull' : '🦵 Legs'}
+                {type === 'push' ? 'Push' : type === 'pull' ? 'Pull' : 'Legs'}
               </Text>
             </TouchableOpacity>
           ))}
@@ -316,7 +349,7 @@ export default function GymScreen() {
         {muscleGainIndicator && (
           <GlassCard glow>
             <View style={styles.muscleRow}>
-              <Text style={styles.muscleIcon}>💪</Text>
+              <Ionicons name="trending-up" size={22} color={Colors.success} style={styles.muscleIcon} />
               <View>
                 <Text style={styles.muscleTitle}>Muscle Gain Detected</Text>
                 <Text style={styles.muscleDesc}>Volume ↑ but body weight stable — likely gaining muscle!</Text>
@@ -324,6 +357,8 @@ export default function GymScreen() {
             </View>
           </GlassCard>
         )}
+
+        {renderVoiceLogButton()}
 
         {/* Exercise Chips (default) */}
         <GlassCard>
@@ -364,14 +399,17 @@ export default function GymScreen() {
               <View style={styles.exHeader}>
                 <Text style={styles.exerciseName}>{ex.exerciseName}</Text>
                 <TouchableOpacity onPress={() => { setSwapIdx(exIdx); setShowMoreExercises(true); }} style={styles.swapBtn}>
-                  <Text style={styles.swapText}>🔄</Text>
+                  <Ionicons name="swap-horizontal-outline" size={16} color={Colors.textSecondary} />
                 </TouchableOpacity>
               </View>
 
               {/* Previous session reference */}
               {prevData && (
                 <View style={styles.prevSession}>
-                  <Text style={styles.prevLabel}>📋 Last session:</Text>
+                  <View style={styles.prevLabelRow}>
+                    <Ionicons name="time-outline" size={12} color={Colors.textMuted} />
+                    <Text style={styles.prevLabel}>Last session:</Text>
+                  </View>
                   <View style={styles.prevSets}>
                     {prevData.map((s, i) => (
                       <Text key={i} style={styles.prevSet}>{s.weight}kg × {s.reps}</Text>
@@ -415,7 +453,7 @@ export default function GymScreen() {
         })}
 
         {activeExercises.length > 0 && (
-          <SquircleButton title="💾 Save Workout" variant="primary" size="lg" onPress={saveWorkout} style={{ width: '100%', marginTop: Spacing.sm, marginBottom: Spacing.lg }} />
+          <SquircleButton title="Save Workout" variant="primary" size="lg" onPress={saveWorkout} style={{ width: '100%', marginTop: Spacing.sm, marginBottom: Spacing.lg }} />
         )}
 
         {/* ═══════ PAST WORKOUTS ═══════ */}
@@ -482,7 +520,7 @@ export default function GymScreen() {
         <View style={styles.pickerOverlay}>
           <View style={styles.pickerCard}>
             <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>{swapIdx !== null ? '🔄 Swap Exercise' : '➕ More Exercises'}</Text>
+              <Text style={styles.pickerTitle}>{swapIdx !== null ? 'Swap Exercise' : 'More Exercises'}</Text>
               <TouchableOpacity onPress={() => { setShowMoreExercises(false); setSwapIdx(null); }}>
                 <Text style={styles.pickerClose}>✕</Text>
               </TouchableOpacity>
@@ -654,7 +692,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   content: { padding: Spacing.lg, paddingTop: 60 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.lg },
   title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
-  streakBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceLight, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.border },
+  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Colors.surfaceLight, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.border },
   flameIconMini: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.accent },
   pplRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.lg },
   pplTab: {
@@ -673,7 +711,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   volFootnote: { color: Colors.textMuted, fontSize: 11, marginTop: 4, lineHeight: 15 },
   pplTabTextActive: { color: Colors.accent },
   muscleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  muscleIcon: { fontSize: 32 },
+  muscleIcon: {},
   muscleTitle: { color: Colors.success, fontSize: FontSize.md, fontWeight: '800' },
   muscleDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, marginTop: 2 },
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: Spacing.md },
@@ -700,11 +738,11 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   // Exercise header with swap
   exHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md },
   swapBtn: { width: 34, height: 34, borderRadius: 10, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
-  swapText: { fontSize: 16 },
 
   // Previous session
   prevSession: { backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, padding: 8, marginBottom: Spacing.sm },
-  prevLabel: { color: Colors.textMuted, fontSize: 10, fontWeight: '700', marginBottom: 4 },
+  prevLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
+  prevLabel: { color: Colors.textMuted, fontSize: 10, fontWeight: '700' },
   prevSets: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   prevSet: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '600', backgroundColor: Colors.surfaceLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
 

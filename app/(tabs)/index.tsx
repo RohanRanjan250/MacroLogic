@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Dimensions, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LineChart } from 'react-native-chart-kit';
@@ -10,6 +10,7 @@ import SvgRing from '../../src/components/SvgRing';
 import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety } from '../../src/lib/brain';
 import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend, getBodyFatTrend } from '../../src/lib/expenditure';
 import { readLatestBodyComposition } from '../../src/lib/health';
+import { refreshMealReminders, refreshBodyCompReminder } from '../../src/lib/notifications';
 import { useStore } from '../../src/store';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 import { useThemeColors } from '../../src/themeContext';
@@ -60,7 +61,10 @@ export default function DashboardScreen() {
   );
 
   const [graphRange, setGraphRange] = React.useState<'1W' | '1M' | '6M' | '1Y' | 'All'>('1M');
-  const [showExpInfo, setShowExpInfo] = React.useState(false);
+  // One shared "i" popup for the whole screen — opened as a real overlay
+  // (not an inline expanding bubble) and dismissed the moment the user
+  // scrolls, instead of sitting open until tapped again.
+  const [activeInfoPopup, setActiveInfoPopup] = React.useState<string | null>(null);
 
   useEffect(() => {
     if (!profile || dailyLogs.length < 3) return;
@@ -197,6 +201,7 @@ export default function DashboardScreen() {
 
   const displayExpenditure = profile?.learnedExpenditure || expenditure || 2500;
   const calDifference = consumed - displayExpenditure;
+  const expenditureInfoText = `Expenditure is what you burn at maintenance — your daily budget already adds your ${profile?.goal === 'cut' ? 'cut deficit' : profile?.goal === 'bulk' ? 'bulk surplus' : 'maintenance'} on top of it, which is why the two numbers differ.`;
 
   // Body Composition Audit Logic
   const oldestLog = dailyLogs.length > 0 ? dailyLogs[0].date : today;
@@ -233,6 +238,16 @@ export default function DashboardScreen() {
       attemptHealthSync();
     }
   }, [needsPassiveComp, healthSyncChecked, attemptHealthSync]);
+
+  // Reminder notifications — re-evaluated whenever today's log or the
+  // body-comp audit state changes, so they always reflect current reality
+  // instead of a schedule set once and forgotten.
+  React.useEffect(() => {
+    if (!profile?.notificationsEnabled) return;
+    const todayLog = dailyLogs.find(l => l.date === today);
+    refreshMealReminders(todayLog);
+    refreshBodyCompReminder(needsPassiveComp, needsMandatoryComp);
+  }, [profile?.notificationsEnabled, dailyLogs, needsPassiveComp, needsMandatoryComp]);
 
   const [showSegmental, setShowSegmental] = React.useState(false);
   const [segRightArm, setSegRightArm] = React.useState('');
@@ -297,10 +312,17 @@ export default function DashboardScreen() {
     const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     const earliestLogDate = dailyLogs.length > 0 ? dailyLogs[0].date : null;
     const currentWeekStart = mondayOf(new Date());
-    const startWeekStart = earliestLogDate
+    const naturalStart = earliestLogDate
       ? mondayOf(new Date(earliestLogDate))
       : new Date(currentWeekStart.getTime() - 11 * 7 * 86400000);
-    const weekCount = Math.max(1, Math.round((currentWeekStart.getTime() - startWeekStart.getTime()) / (7 * 86400000)) + 1);
+    // Always at least 4 weeks of range, even with little/no logged history —
+    // a 1-week-wide scroller with empty space around it looked broken.
+    const MIN_WEEKS = 4;
+    const naturalWeekCount = Math.round((currentWeekStart.getTime() - naturalStart.getTime()) / (7 * 86400000)) + 1;
+    const weekCount = Math.max(MIN_WEEKS, naturalWeekCount);
+    const startWeekStart = naturalWeekCount >= MIN_WEEKS
+      ? naturalStart
+      : new Date(currentWeekStart.getTime() - (MIN_WEEKS - 1) * 7 * 86400000);
 
     return Array.from({ length: weekCount }).map((_, wi) => {
       const wStart = new Date(startWeekStart);
@@ -336,7 +358,13 @@ export default function DashboardScreen() {
   const bodyFatChartData = useMemo(() => buildChartRangeData(bodyFatTrend, graphRange), [bodyFatTrend, graphRange]);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      onScroll={() => activeInfoPopup && setActiveInfoPopup(null)}
+      scrollEventThrottle={16}
+    >
       <View style={styles.headerRow}>
         <Text style={styles.greetingTitle}>AuraFit</Text>
         <View style={styles.headerRight}>
@@ -349,7 +377,7 @@ export default function DashboardScreen() {
             )}
           </TouchableOpacity>
           <View style={styles.streakBadge}>
-            <Text style={styles.flameIconMini}>🎯 {calorieStreak} Days</Text>
+            <Text style={styles.flameIconMini}>{calorieStreak} Days</Text>
           </View>
         </View>
       </View>
@@ -497,7 +525,8 @@ export default function DashboardScreen() {
       <View style={styles.statRow}>
         <StatCard
           label="Expenditure" value={displayExpenditure} unit="kcal" color={Colors.accent}
-          infoText={`Expenditure is what you burn at maintenance — your daily budget already adds your ${profile?.goal === 'cut' ? 'cut deficit' : profile?.goal === 'bulk' ? 'bulk surplus' : 'maintenance'} on top of it, which is why the two numbers differ.`}
+          infoText={expenditureInfoText}
+          onInfoPress={() => setActiveInfoPopup(expenditureInfoText)}
         />
         <StatCard label="Protein Streak" value={proteinStreak} unit="days" color={Colors.success} />
       </View>
@@ -538,18 +567,13 @@ export default function DashboardScreen() {
           <GlassCard>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.md }}>
               <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Expenditure Changes</Text>
-              <TouchableOpacity onPress={() => setShowExpInfo(!showExpInfo)} style={styles.infoBtn}>
+              <TouchableOpacity
+                onPress={() => setActiveInfoPopup('Shows raw metabolic deviation (how your body is adapting) by tracking your true expenditure shifts over a 3-day and 7-day trailing window.')}
+                style={styles.infoBtn}
+              >
                 <Text style={styles.infoBtnText}>i</Text>
               </TouchableOpacity>
             </View>
-
-            {showExpInfo && (
-              <View style={styles.infoBubble}>
-                <Text style={styles.infoBubbleText}>
-                  Shows raw metabolic deviation (how your body is adapting) by tracking your true expenditure shifts over a 3-day and 7-day trailing window.
-                </Text>
-              </View>
-            )}
 
             <View style={styles.trendChangeRow}>
               <Text style={styles.trendChangeLabel}>3-day</Text>
@@ -692,6 +716,17 @@ export default function DashboardScreen() {
 
       <View style={{ height: 40 }} />
     </ScrollView>
+
+    {/* Shared "i" popup — a real overlay, not an inline bubble, and dismissed
+        automatically on scroll (see onScroll above). */}
+    <Modal visible={!!activeInfoPopup} transparent animationType="fade" onRequestClose={() => setActiveInfoPopup(null)}>
+      <TouchableOpacity style={styles.infoPopupOverlay} activeOpacity={1} onPress={() => setActiveInfoPopup(null)}>
+        <View style={styles.infoPopupCard}>
+          <Text style={styles.infoPopupText}>{activeInfoPopup}</Text>
+        </View>
+      </TouchableOpacity>
+    </Modal>
+    </>
   );
 }
 
@@ -710,7 +745,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     backgroundColor: Colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
   },
   bellBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
-  streakBadge: { backgroundColor: Colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.borderLight },
+  streakBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: BorderRadius.full, borderWidth: 1, borderColor: Colors.borderLight },
   flameIconMini: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
 
   // Date Scroller
@@ -767,8 +802,9 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   cardTitle: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: Spacing.md },
   infoBtn: { width: 22, height: 22, borderRadius: 11, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' },
   infoBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '800', fontStyle: 'italic' },
-  infoBubble: { backgroundColor: Colors.accentDim, padding: Spacing.sm, borderRadius: BorderRadius.md, marginBottom: Spacing.md, borderWidth: 1, borderColor: Colors.accentGlow },
-  infoBubbleText: { color: Colors.accentLight, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  infoPopupOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
+  infoPopupCard: { backgroundColor: Colors.surfaceElevated, borderRadius: BorderRadius.lg, padding: Spacing.lg, borderWidth: 1, borderColor: Colors.accentGlow, maxWidth: 340 },
+  infoPopupText: { color: Colors.text, fontSize: FontSize.sm, lineHeight: 20, fontWeight: '600' },
 
   // Central Hero Horizontal Card
   heroCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: Spacing.xl, borderRadius: BorderRadius.xl },

@@ -197,7 +197,6 @@ export default function OnboardingScreen() {
 
   const renderStep0 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepEmoji}>📐</Text>
       <Text style={styles.stepTitle}>Your Bio-Stats</Text>
       <Text style={styles.stepDesc}>Let's start with the basics to calculate your baseline metabolism.</Text>
       {renderInput('Height', height, setHeight, 'cm')}
@@ -292,8 +291,8 @@ export default function OnboardingScreen() {
           <Text style={[styles.inputLabel, { marginTop: Spacing.lg }]}>Bulk Style</Text>
           {renderChoice(
             [
-              { label: 'Lean (+250)', value: 'lean', icon: '🐢' },
-              { label: 'Aggressive (+500)', value: 'aggressive', icon: '🚀' },
+              { label: 'Lean (+200-400)', value: 'lean', icon: '🐢' },
+              { label: 'Aggressive (+400-600)', value: 'aggressive', icon: '🚀' },
             ],
             bulkStyle, setBulkStyle
           )}
@@ -356,7 +355,6 @@ export default function OnboardingScreen() {
 
   const renderStep4 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepEmoji}>⚡</Text>
       <Text style={styles.stepTitle}>Your Plan</Text>
       <Text style={styles.stepDesc}>Here's your personalized daily budget.</Text>
 

@@ -1,5 +1,6 @@
 import { Tabs, router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, ColorPalette, GradientSet } from '../../src/theme';
 import { useThemeColors, useGradients } from '../../src/themeContext';
 import { Text, View, TouchableOpacity } from 'react-native';
@@ -35,7 +36,9 @@ function PlusTabButton({ Colors, Gradients }: { Colors: ColorPalette; Gradients:
   );
 }
 
-function TabIcon({ emoji, focused, Gradients }: { emoji: string; focused: boolean; Gradients: GradientSet }) {
+function TabIcon({
+  name, focused, Gradients, Colors,
+}: { name: keyof typeof Ionicons.glyphMap; focused: boolean; Gradients: GradientSet; Colors: ColorPalette }) {
   if (focused) {
     return (
       <LinearGradient
@@ -44,13 +47,13 @@ function TabIcon({ emoji, focused, Gradients }: { emoji: string; focused: boolea
         end={{ x: 1, y: 1 }}
         style={{ width: 46, height: 32, borderRadius: BorderRadius.full, alignItems: 'center', justifyContent: 'center' }}
       >
-        <Text style={{ fontSize: 18 }}>{emoji}</Text>
+        <Ionicons name={name} size={18} color={Colors.bg} />
       </LinearGradient>
     );
   }
   return (
     <View style={{ width: 46, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: 20, opacity: 0.45 }}>{emoji}</Text>
+      <Ionicons name={`${name}-outline` as keyof typeof Ionicons.glyphMap} size={20} color={Colors.textMuted} />
     </View>
   );
 }
@@ -92,14 +95,14 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="📊" focused={focused} Gradients={Gradients} />,
+          tabBarIcon: ({ focused }) => <TabIcon name="stats-chart" focused={focused} Gradients={Gradients} Colors={Colors} />,
         }}
       />
       <Tabs.Screen
         name="log"
         options={{
           title: 'Log',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🍽️" focused={focused} Gradients={Gradients} />,
+          tabBarIcon: ({ focused }) => <TabIcon name="restaurant" focused={focused} Gradients={Gradients} Colors={Colors} />,
         }}
       />
       {/* Dead-center of the 5 tabs on purpose — it's the one meant to grab the eye. */}
@@ -124,14 +127,14 @@ export default function TabLayout() {
         name="gym"
         options={{
           title: 'Gym',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🏋️" focused={focused} Gradients={Gradients} />,
+          tabBarIcon: ({ focused }) => <TabIcon name="barbell" focused={focused} Gradients={Gradients} Colors={Colors} />,
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" focused={focused} Gradients={Gradients} />,
+          tabBarIcon: ({ focused }) => <TabIcon name="settings" focused={focused} Gradients={Gradients} Colors={Colors} />,
         }}
       />
     </Tabs>
