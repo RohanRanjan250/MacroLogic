@@ -3,7 +3,7 @@
 // and calls its hook, which is only safe to do once we already know the
 // native module exists (checked by isVoiceRecognitionSupported before this
 // component is ever mounted). See voiceWorkout.ts for why.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,14 +22,42 @@ export default function VoiceLogButton({ onParsed }: Props) {
   const [listening, setListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [parsing, setParsing] = useState(false);
+  // 'end' fires from a native event, not from our own code, so it needs a
+  // ref (not just the `transcript` state) to reliably read the latest heard
+  // text rather than whatever was captured in a stale closure.
+  const transcriptRef = useRef('');
+
+  const finalize = async () => {
+    const heard = transcriptRef.current;
+    if (!heard.trim()) return;
+    setParsing(true);
+    const result = await parseWorkoutVoice(heard);
+    setParsing(false);
+    if (!result) {
+      Alert.alert(
+        'Could not parse that',
+        `Heard: "${heard}"\n\nTry again, e.g. "bench press 3 sets of 20, 30, 40 kg with very high intensity".`
+      );
+      return;
+    }
+    onParsed(result);
+    setTranscript('');
+    transcriptRef.current = '';
+  };
 
   useSpeechRecognitionEvent('result', (e) => {
     const t = e.results?.[0]?.transcript;
-    if (t) setTranscript(t);
+    if (t) { setTranscript(t); transcriptRef.current = t; }
   });
 
+  // This is the ONE place parsing happens — whether the session ended
+  // because the user tapped stop, or because the recognizer itself decided
+  // to end it. Previously parsing only ran from the manual tap handler,
+  // which raced against the native auto-stop (continuous: false) and
+  // usually lost, so most recordings never got parsed at all.
   useSpeechRecognitionEvent('end', () => {
     setListening(false);
+    finalize();
   });
 
   useSpeechRecognitionEvent('error', () => {
@@ -43,34 +71,26 @@ export default function VoiceLogButton({ onParsed }: Props) {
       return;
     }
     setTranscript('');
+    transcriptRef.current = '';
     setListening(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    ExpoSpeechRecognitionModule.start({ lang: 'en-US', interimResults: true, continuous: false });
+    // continuous: true — keeps listening through natural pauses (e.g.
+    // between "3 sets" and "of 20, 30, 40 kg") instead of ending the
+    // session at the very first silence, which was cutting people off
+    // mid-sentence before they finished.
+    ExpoSpeechRecognitionModule.start({ lang: 'en-US', interimResults: true, continuous: true });
   };
 
-  const stopAndParse = async () => {
+  const stop = () => {
+    // Parsing runs from the 'end' event this triggers, not from here.
     ExpoSpeechRecognitionModule.stop();
-    setListening(false);
-    if (!transcript.trim()) return;
-    setParsing(true);
-    const result = await parseWorkoutVoice(transcript);
-    setParsing(false);
-    if (!result) {
-      Alert.alert(
-        'Could not parse that',
-        `Heard: "${transcript}"\n\nTry again, e.g. "bench press 3 sets of 20, 30, 40 kg with very high intensity".`
-      );
-      return;
-    }
-    onParsed(result);
-    setTranscript('');
   };
 
   return (
     <View style={styles.container}>
       <TouchableOpacity
         style={[styles.micBtn, listening && styles.micBtnActive]}
-        onPress={listening ? stopAndParse : start}
+        onPress={listening ? stop : start}
         disabled={parsing}
       >
         {parsing ? (
