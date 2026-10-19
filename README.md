@@ -1,48 +1,38 @@
-# MacroLogic (AuraFit)
+# AuraFit
 
-MacroLogic is a high-precision metabolic engine and fitness tracker built with React Native (Expo) and Google's Gemini AI. It treats the human body as a dynamic system, self-correcting nutritional requirements based on real-world performance and weight data.
+AuraFit is an adaptive fitness and nutrition tracker built with React Native (Expo) and Google's Gemini AI. Instead of relying on static formulas, it treats the body as a system that's continuously measured and corrected: it learns your real metabolic expenditure from logged food and weight data, keeps your targets safe as your goal progresses, and reduces manual logging wherever it can (AI food estimation, photo/label scanning, voice-logged workouts, and automatic sync from Health Connect / Apple Health).
 
-## 🚀 Key Features
+## Key Features
 
-- **Brain Engine (Adherence-Neutral Expenditure Tracking)**: Automatically adjusts your daily calorie expenditure by analyzing food intake vs. weight change over a 14-day rolling window.
-- **AI-Powered Nutrition Logging**: Describe your meal in natural language (e.g., "3 eggs and 100g oats"), and Gemini estimates macros and micronutrients.
-- **Precision Gym Logger**: Track PPL (Push/Pull/Legs) sessions with RPE, volume tracking, and previous session data pre-filling.
-- **Comprehensive History**: Horizontal section tabs for detailed logs, and a date scroller for past workout history.
-- **Micronutrient Tracking**: Monitor Fiber, Vitamin C, Iron, Calcium, and Sodium levels automatically.
+- **Goal-driven Brain Engine** — learns your true expenditure from food-in vs. weight-trend-out (not just a one-time formula), continuously recomputes calorie/macro targets with confidence-weighted blending, and includes safety rails that warn (then auto-correct) if a bulk/cut trajectory becomes unsafe.
+- **AI-powered nutrition logging** — describe a meal in plain language or scan a nutrition label/photo, and Gemini estimates full macro + micronutrient breakdown (including fat quality: saturated/mono/poly/trans, omega-3, choline, iodine, added sugar).
+- **Voice-logged workouts** — say a set out loud (e.g. "bench press 3 sets of 20, 25, 30 kg, 8 reps, with 8, 8.5, 9 rpe") and it's parsed into a matched exercise with per-set weight/reps/RPE, ready to review and save.
+- **Gym tracker** — Push/Pull/Legs sessions with RPE, previous-session pre-fill, unilateral (left/right) exercise tracking, and workout streaks.
+- **Health Connect / Apple Health sync** — reads weight and body fat % from whatever wrote them there (e.g. an InBody scale's own app), auto-filling weigh-ins and body composition logs instead of manual entry.
+- **Regional body composition tracking** — optional InBody-style segmental fat % breakdown (per limb/trunk) with exercise recommendations for the region trending up fastest.
+- **Google sign-in + offline-first cloud sync** — local storage is always the fast read/write path; Supabase sync runs best-effort in the background so the app works fully offline and catches up when reconnected.
+- **Reminder notifications** — local meal nudges, weigh-in day reminders, and body-comp audit reminders, re-evaluated against your actual logs rather than fired blindly.
+- **Light/dark theme**, a themed in-app alert system (no native OS popups), and a monochrome design throughout.
 
-## 🛠 Tech Stack
+## Tech Stack
 
-- **Framework**: React Native / Expo (SDK 54)
-- **AI**: Gemini 2.0 Flash
-- **State**: React Context + AsyncStorage
+- **Framework**: React Native / Expo (SDK 57), TypeScript, Expo Router
+- **AI**: Google Gemini (`gemini-3.8-flash`) — meal estimation, label/photo scanning, voice-log parsing
+- **Backend**: Supabase (Postgres + Auth), Google OAuth sign-in
+- **Native integrations**: Health Connect (Android) / HealthKit (iOS), `expo-speech-recognition`, `expo-notifications` — all native-module features that only work in a real EAS build, not Expo Go
+- **State**: React Context + AsyncStorage (local-first), background sync to Supabase
 - **Charts**: React Native Chart Kit
 
-## 📈 Version History
-
-### V1 & V2: Precision Metabolic Engine
-- Established the 5-tier activity multiplier system.
-- Implemented dynamic protein anchoring (Goal-dependent: Bulk/Maintain/Cut).
-- Developed the "Brain" logic for expenditure self-correction.
-
-### V3: Gym Tracker & AI Logger
-- Created the PPL workout framework.
-- Integrated Gemini 2.0 for macro estimation from natural language.
-- Added exercise library with 45+ movements.
-
-### V4: Micronutrients & Refined Macros
-- Added tracking for 5 key micronutrients.
-- Implemented AI autofill for micronutrients based on food names.
-- Added outlier detection for metabolic data (SD > 2.5).
-
-### V5: UI Polish & History
-- Refactored Log screen with horizontal section tabs.
-- Added Gym History section with a horizontal date scroller.07
-- Fixed micronutrient carry-over from frequent food tiles.
-
-## 🧪 Setup & Installation
+## Setup & Installation
 
 1. Clone the repo: `git clone https://github.com/RohanRanjan250/MacroLogic.git`
 2. Install dependencies: `npm install`
-3. Start the app: `npx expo start`
+3. Create a `.env` file with:
+   ```
+   EXPO_PUBLIC_SUPABASE_URL=...
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=...
+   EXPO_PUBLIC_GEMINI_API_KEY=...
+   ```
+4. Start the dev server: `npx expo start` and scan the QR code with Expo Go.
 
-*Note: Requires a Gemini API key (hardcoded in `src/lib/gemini.ts` for this version).*
+**Note:** Expo Go covers most of the app, but Health Connect/Apple Health sync, voice-logged workouts, and push-style reminder notifications are native modules that only work in a real build — run `eas build --profile preview --platform android` (see `eas.json`) to test those.
