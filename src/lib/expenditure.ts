@@ -1,4 +1,5 @@
 import { DailyLog, Profile } from '../store';
+import { localDateStr } from './date';
 
 /**
  * Gaussian Weighted Moving Average for weight smoothing.
@@ -251,14 +252,14 @@ export function getGymStreak(workoutLogs: { date: string }[]): number {
   for (let dayOffset = 0; dayOffset < 365; dayOffset++) {
     const d = new Date(today);
     d.setDate(d.getDate() - dayOffset);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = localDateStr(d);
 
     // Check rolling 7-day window from this point backward
     let windowWorkouts = 0;
     for (let i = 0; i < 7; i++) {
        const wd = new Date(d);
        wd.setDate(wd.getDate() - i);
-       if (workoutDays.has(wd.toISOString().split('T')[0])) windowWorkouts++;
+       if (workoutDays.has(localDateStr(wd))) windowWorkouts++;
     }
 
     // Since we only need 4 days a week, a single day without a workout doesn't break the streak.
@@ -280,7 +281,7 @@ export function getGymStreak(workoutLogs: { date: string }[]): number {
   for (let dayOffset = activeDays; dayOffset >= 0; dayOffset--) {
      const d = new Date(today);
      d.setDate(d.getDate() - dayOffset);
-     if (workoutDays.has(d.toISOString().split('T')[0])) {
+     if (workoutDays.has(localDateStr(d))) {
          startOffset = dayOffset;
          hasEarliest = true;
          break;
@@ -294,7 +295,7 @@ export function getGymStreak(workoutLogs: { date: string }[]): number {
   for (let dayOffset = 0; dayOffset <= startOffset; dayOffset++) {
      const d = new Date(today);
      d.setDate(d.getDate() - dayOffset);
-     if (workoutDays.has(d.toISOString().split('T')[0])) {
+     if (workoutDays.has(localDateStr(d))) {
          trueActiveWorkoutCount++;
      }
   }

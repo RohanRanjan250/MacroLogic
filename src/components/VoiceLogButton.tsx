@@ -4,7 +4,8 @@
 // native module exists (checked by isVoiceRecognitionSupported before this
 // component is ever mounted). See voiceWorkout.ts for why.
 import React, { useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { showAlert } from './ThemedAlert';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
@@ -34,7 +35,7 @@ export default function VoiceLogButton({ onParsed }: Props) {
     const result = await parseWorkoutVoice(heard);
     setParsing(false);
     if (!result) {
-      Alert.alert(
+      showAlert(
         'Could not parse that',
         `Heard: "${heard}"\n\nTry again, e.g. "bench press 3 sets of 20, 30, 40 kg with very high intensity".`
       );
@@ -67,7 +68,7 @@ export default function VoiceLogButton({ onParsed }: Props) {
   const start = async () => {
     const granted = await requestVoicePermissions();
     if (!granted) {
-      Alert.alert('Microphone needed', 'Allow microphone + speech recognition access to log workouts by voice.');
+      showAlert('Microphone needed', 'Allow microphone + speech recognition access to log workouts by voice.');
       return;
     }
     setTranscript('');

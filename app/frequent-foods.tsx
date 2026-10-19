@@ -1,7 +1,9 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { showAlert } from '../src/components/ThemedAlert';
 import GlassCard from '../src/components/GlassCard';
 import SquircleButton from '../src/components/SquircleButton';
 import { autofillMicronutrients, estimateFromPhoto } from '../src/lib/gemini';
@@ -67,7 +69,7 @@ export default function FrequentFoodsScreen() {
   const [scanLoading, setScanLoading] = useState(false);
 
   const handleAIAutofillMicros = async () => {
-    if (!foodName.trim()) { Alert.alert('Enter food name first'); return; }
+    if (!foodName.trim()) { showAlert('Enter food name first'); return; }
     setMicroLoading(true);
     try {
       const result = await autofillMicronutrients(foodName, {
@@ -86,8 +88,8 @@ export default function FrequentFoodsScreen() {
         if (val && val > 0) extras[m.key] = val.toString();
       }
       setExtraMicros(prev => ({ ...prev, ...extras }));
-      Alert.alert('✅ Autofilled', 'Micronutrients estimated by AI. Review and adjust if needed.');
-    } catch { Alert.alert('Error', 'Failed to autofill.'); }
+      showAlert('✅ Autofilled', 'Micronutrients estimated by AI. Review and adjust if needed.');
+    } catch { showAlert('Error', 'Failed to autofill.'); }
     setMicroLoading(false);
   };
 
@@ -99,8 +101,8 @@ export default function FrequentFoodsScreen() {
   };
 
   const handleAddFood = async () => {
-    if (!foodName.trim()) { Alert.alert('Name required'); return; }
-    if (!isSupplement && (!foodCalPer || !foodProtPer)) { Alert.alert('Calories & Protein are mandatory'); return; }
+    if (!foodName.trim()) { showAlert('Name required'); return; }
+    if (!isSupplement && (!foodCalPer || !foodProtPer)) { showAlert('Calories & Protein are mandatory'); return; }
     const qty = parseFloat(foodDefaultQty) || 1;
     const c = isSupplement ? 0 : parseFloat(foodCalPer) || 0;
     const p = isSupplement ? 0 : parseFloat(foodProtPer) || 0;
@@ -123,11 +125,11 @@ export default function FrequentFoodsScreen() {
     }
     await addFrequentFood(food as FrequentFood);
     resetFoodForm();
-    Alert.alert('✅ Added', `${food.name} added.`);
+    showAlert('✅ Added', `${food.name} added.`);
   };
 
   const handleRemoveFood = (id: string, name: string) => {
-    Alert.alert('Remove', `Remove ${name}?`, [
+    showAlert('Remove', `Remove ${name}?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => removeFrequentFood(id) },
     ]);
@@ -140,12 +142,12 @@ export default function FrequentFoodsScreen() {
   const handlePhotoScan = async () => {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) { Alert.alert('Permission needed'); return; }
+      if (!perm.granted) { showAlert('Permission needed'); return; }
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 });
       if (result.canceled || !result.assets?.[0]?.base64) return;
       setScanLoading(true);
       const macros = await estimateFromPhoto(result.assets[0].base64);
-      if (macros.calories === 0 && macros.protein === 0) { Alert.alert('Could not read', 'Try a clearer photo.'); setScanLoading(false); return; }
+      if (macros.calories === 0 && macros.protein === 0) { showAlert('Could not read', 'Try a clearer photo.'); setScanLoading(false); return; }
 
       setFoodName(macros.description || 'Scanned Food');
       setFoodUnit('unit');
@@ -164,7 +166,7 @@ export default function FrequentFoodsScreen() {
       // The form only expands once showAddFood flips, so wait a frame before
       // scrolling — otherwise scrollToEnd measures the old, shorter content.
       requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-    } catch { Alert.alert('Error', 'Photo scan failed.'); }
+    } catch { showAlert('Error', 'Photo scan failed.'); }
     setScanLoading(false);
   };
 
@@ -197,10 +199,19 @@ export default function FrequentFoodsScreen() {
       </View>
 
       <ScrollView ref={scrollRef} contentContainerStyle={styles.content}>
-        <GlassCard glow>
-          <Text style={styles.sectionTitle}>📸 Scan Nutrition Label</Text>
+        <GlassCard>
+          <View style={styles.scanTitleRow}>
+            <Ionicons name="camera-outline" size={16} color={Colors.text} />
+            <Text style={styles.sectionTitle}>Scan Nutrition Label</Text>
+          </View>
           <Text style={styles.sectionDesc}>Scans a label and fills in the form below — review and adjust before adding.</Text>
-          <SquircleButton title={scanLoading ? 'Scanning...' : '📸 Choose Photo'} variant="secondary" onPress={handlePhotoScan} loading={scanLoading} />
+          <SquircleButton
+            title={scanLoading ? 'Scanning...' : 'Choose Photo'}
+            variant="secondary"
+            onPress={handlePhotoScan}
+            loading={scanLoading}
+            icon={<Ionicons name="camera-outline" size={16} color={Colors.text} />}
+          />
         </GlassCard>
 
         <GlassCard>
@@ -314,6 +325,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   backIcon: { color: Colors.text, fontSize: 22, fontWeight: '700' },
   headerTitle: { color: Colors.text, fontSize: FontSize.lg, fontWeight: '800' },
   content: { padding: Spacing.lg, paddingTop: 0, paddingBottom: 60 },
+  scanTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   sectionTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '700', marginBottom: 4 },
   sectionDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, marginBottom: Spacing.md, lineHeight: 20 },
 

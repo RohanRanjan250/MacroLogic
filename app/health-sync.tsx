@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from 'react-native';
+import { showAlert } from '../src/components/ThemedAlert';
 import { router } from 'expo-router';
 import { useStore } from '../src/store';
 import {
@@ -27,7 +28,7 @@ export default function HealthSyncScreen() {
     try {
       const available = await isHealthAvailable();
       if (!available) {
-        Alert.alert(
+        showAlert(
           `${platformLabel} unavailable`,
           Platform.OS === 'android'
             ? "This needs a build of AuraFit made with a real native build (not Expo Go), and the Health Connect app installed on your phone."
@@ -39,9 +40,9 @@ export default function HealthSyncScreen() {
       const granted = await requestHealthPermissions();
       if (granted && profile) {
         await setProfile({ ...profile, healthSyncEnabled: true });
-        Alert.alert('Connected', `AuraFit can now read your weight and body fat % from ${platformLabel}.`);
+        showAlert('Connected', `AuraFit can now read your weight and body fat % from ${platformLabel}.`);
       } else {
-        Alert.alert('Permission not granted', `Allow AuraFit to read weight and body fat in ${platformLabel} to finish connecting.`);
+        showAlert('Permission not granted', `Allow AuraFit to read weight and body fat in ${platformLabel} to finish connecting.`);
       }
     } finally {
       setConnecting(false);
@@ -59,7 +60,7 @@ export default function HealthSyncScreen() {
       const reading = await readLatestBodyComposition();
       setLastReading(reading);
       if (reading.weight == null && reading.bodyFat == null) {
-        Alert.alert('Nothing found', `No recent weight or body fat reading found in ${platformLabel}.`);
+        showAlert('Nothing found', `No recent weight or body fat reading found in ${platformLabel}.`);
       }
     } finally {
       setSyncing(false);

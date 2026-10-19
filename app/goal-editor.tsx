@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { showAlert } from '../src/components/ThemedAlert';
 import { router } from 'expo-router';
 import { useStore } from '../src/store';
 import {
@@ -10,6 +11,7 @@ import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import SquircleButton from '../src/components/SquircleButton';
 import GlassCard from '../src/components/GlassCard';
+import { localDateStr } from '../src/lib/date';
 
 const TRAINING_HOURS_OPTIONS = [0.5, 1, 1.5, 2, 2.5];
 
@@ -43,7 +45,7 @@ export default function GoalEditorScreen() {
   const save = async () => {
     if (!profile || !preview) return;
     setSaving(true);
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDateStr();
     await setProfile({
       ...profile,
       goal, bulkStyle: goal === 'bulk' ? bulkStyle : profile.bulkStyle,
@@ -63,7 +65,7 @@ export default function GoalEditorScreen() {
       goalWarningReason: undefined,
     });
     setSaving(false);
-    Alert.alert('✅ Goal updated', `New daily budget: ${preview.calorieBudget} kcal`, [{ text: 'OK', onPress: () => router.back() }]);
+    showAlert('Goal updated', `New daily budget: ${preview.calorieBudget} kcal`, [{ text: 'OK', onPress: () => router.back() }]);
   };
 
   const choice = (opts: { label: string; value: string }[], selected: string, onSelect: (v: any) => void) => (
@@ -89,18 +91,18 @@ export default function GoalEditorScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <GlassCard>
           <Text style={styles.label}>Objective</Text>
-          {choice([{ label: '💪 Bulk', value: 'bulk' }, { label: '🔪 Cut', value: 'cut' }, { label: '⚖️ Maintain', value: 'maintain' }], goal, setGoal)}
+          {choice([{ label: 'Bulk', value: 'bulk' }, { label: 'Cut', value: 'cut' }, { label: 'Maintain', value: 'maintain' }], goal, setGoal)}
 
           {goal === 'bulk' && (
             <>
               <Text style={[styles.label, { marginTop: Spacing.md }]}>Bulk Style</Text>
-              {choice([{ label: '🐢 Lean', value: 'lean' }, { label: '🚀 Aggressive', value: 'aggressive' }], bulkStyle, setBulkStyle)}
+              {choice([{ label: 'Lean', value: 'lean' }, { label: 'Aggressive', value: 'aggressive' }], bulkStyle, setBulkStyle)}
             </>
           )}
           {goal === 'cut' && (
             <>
               <Text style={[styles.label, { marginTop: Spacing.md }]}>Cut Style</Text>
-              {choice([{ label: '🐢 Lean', value: 'lean' }, { label: '🔥 Aggressive', value: 'aggressive' }], cutStyle, setCutStyle)}
+              {choice([{ label: 'Lean', value: 'lean' }, { label: 'Aggressive', value: 'aggressive' }], cutStyle, setCutStyle)}
               <Text style={styles.styleHint}>
                 {cutStyle === 'aggressive'
                   ? 'Faster fat loss, bigger deficit (up to 1000 kcal/day) — more muscle-loss risk.'
@@ -143,12 +145,12 @@ export default function GoalEditorScreen() {
 
           <View style={styles.computedIntensityCard}>
             <Text style={styles.computedIntensityLabel}>Estimated Activity Level</Text>
-            <Text style={styles.computedIntensityValue}>{INTENSITY_LABELS[intensity]} · ×{ACTIVITY_MULT[intensity]}</Text>
+            <Text style={styles.computedIntensityValue}>{INTENSITY_LABELS[intensity]}</Text>
           </View>
         </GlassCard>
 
         {preview && (
-          <GlassCard glow>
+          <GlassCard>
             <Text style={styles.label}>New Daily Targets</Text>
             <Text style={styles.previewCal}>{preview.calorieBudget} kcal</Text>
             <View style={styles.previewRow}>

@@ -14,6 +14,7 @@ import { refreshMealReminders, refreshBodyCompReminder } from '../../src/lib/not
 import { useStore } from '../../src/store';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 import { useThemeColors } from '../../src/themeContext';
+import { localDateStr } from '../../src/lib/date';
 
 const SCREEN_W = Dimensions.get('window').width;
 
@@ -191,7 +192,7 @@ export default function DashboardScreen() {
   );
 
   // Time & Selection
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const [selectedDate, setSelectedDate] = React.useState(today);
 
   const selectedLog = dailyLogs.find(l => l.date === selectedDate);
@@ -298,7 +299,7 @@ export default function DashboardScreen() {
   // weeks back if there's no history yet, through the current week), used by
   // both the date-range scroller and the dynamic macro-bar grid below.
   const weekScrollRef = useRef<ScrollView>(null);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDateStr();
 
   const mondayOf = (d: Date) => {
     const nd = new Date(d);
@@ -330,7 +331,7 @@ export default function DashboardScreen() {
       const days = Array.from({ length: 7 }).map((_, di) => {
         const d = new Date(wStart);
         d.setDate(d.getDate() + di);
-        const ds = d.toISOString().split('T')[0];
+        const ds = localDateStr(d);
         return { date: ds, letter: dayLetters[di], log: dailyLogs.find(l => l.date === ds), isFuture: ds > todayStr };
       });
       const label = `${wStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${new Date(days[6].date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
@@ -405,18 +406,20 @@ export default function DashboardScreen() {
       </ScrollView>
 
       {needsPassiveComp && (
-        <GlassCard style={{ marginBottom: Spacing.lg, borderColor: needsMandatoryComp ? Colors.danger : Colors.accentSecondary, borderWidth: 1 }}>
-          <Text style={{ color: Colors.text, fontSize: 16, fontWeight: '800', marginBottom: 4 }}>⚖️ Body Comp Audit</Text>
-          <Text style={{ color: Colors.textSecondary, fontSize: 13, marginBottom: Spacing.md }}>
-            {needsMandatoryComp ? "MANDATORY LOG REQUIRED. Please enter your Body Fat % and Skeletal Muscle Mass before accessing insights." : "It's been 7 days! Log your body composition."}
+        <GlassCard style={[styles.bodyCompCard, { borderColor: needsMandatoryComp ? Colors.danger : Colors.accentSecondary }]}>
+          <Text style={styles.bodyCompTitle}>Body Comp Audit</Text>
+          <Text style={styles.bodyCompDesc}>
+            {needsMandatoryComp
+              ? "It's been 21 days — a body composition log is needed to unlock your insights again. Enter your body fat % and muscle mass below."
+              : "It's been 7 days since your last body composition log."}
           </Text>
 
           {bodyFatFromHealth && (
-            <Text style={{ color: Colors.success, fontSize: 12, fontWeight: '700', marginBottom: Spacing.sm }}>
+            <Text style={styles.bodyCompSyncNote}>
               Body Fat % synced from Health — edit it below if you took a newer reading.
             </Text>
           )}
-          <View style={{ flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.sm }}>
+          <View style={styles.bodyCompInputRow}>
             <TextInput
               style={[styles.input, { flex: 1 }]}
               placeholder="Body Fat %"
@@ -435,22 +438,22 @@ export default function DashboardScreen() {
             />
           </View>
           {profile?.healthSyncEnabled && (
-            <TouchableOpacity onPress={attemptHealthSync} style={{ marginBottom: Spacing.md }}>
-              <Text style={{ color: Colors.accent, fontSize: 12, fontWeight: '700' }}>Measure & Sync from Health</Text>
+            <TouchableOpacity onPress={attemptHealthSync} style={styles.bodyCompSyncBtn}>
+              <Text style={styles.bodyCompSyncLink}>Measure & Sync from Health</Text>
             </TouchableOpacity>
           )}
 
-          <TouchableOpacity onPress={() => setShowSegmental(v => !v)} style={{ marginBottom: Spacing.sm }}>
-            <Text style={{ color: Colors.textSecondary, fontSize: 12, fontWeight: '700' }}>
+          <TouchableOpacity onPress={() => setShowSegmental(v => !v)} style={styles.bodyCompToggleBtn}>
+            <Text style={styles.bodyCompToggle}>
               {showSegmental ? 'Hide regional breakdown ▲' : 'Add regional breakdown (optional) ▼'}
             </Text>
           </TouchableOpacity>
           {showSegmental && (
-            <View style={{ marginBottom: Spacing.md }}>
-              <Text style={{ color: Colors.textMuted, fontSize: 11, marginBottom: Spacing.sm }}>
+            <View style={styles.bodyCompSegmental}>
+              <Text style={styles.bodyCompHint}>
                 From your InBody printout's per-body-part fat %. Fill in all five to track which region is changing fastest.
               </Text>
-              <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm }}>
+              <View style={styles.bodyCompInputRow}>
                 <TextInput style={[styles.input, { flex: 1 }]} placeholder="Right Arm %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segRightArm} onChangeText={setSegRightArm} />
                 <TextInput style={[styles.input, { flex: 1 }]} placeholder="Left Arm %" placeholderTextColor={Colors.textMuted} keyboardType="numeric" value={segLeftArm} onChangeText={setSegLeftArm} />
               </View>
@@ -559,9 +562,9 @@ export default function DashboardScreen() {
       <View style={{ marginTop: Spacing.lg }}>
         <Text style={[styles.insightHeader, { marginTop: 0, marginBottom: Spacing.sm }]}>Insights & Data</Text>
         {needsMandatoryComp ? (
-          <GlassCard style={{ borderColor: Colors.danger, borderWidth: 1 }}>
-            <Text style={{ color: Colors.danger, fontSize: 16, fontWeight: '800', marginBottom: 8 }}>🔒 Insights Locked</Text>
-            <Text style={{ color: Colors.textSecondary, fontSize: 13 }}>It has been {daysSinceLastComp} days since your last Body Composition log. The Metabolic Brain requires an audit to calculate your next strategy. Enter your details above to unlock.</Text>
+          <GlassCard style={styles.lockedCard}>
+            <Text style={styles.lockedTitle}>Insights Locked</Text>
+            <Text style={styles.lockedDesc}>It's been {daysSinceLastComp} days since your last body composition log. The Metabolic Brain needs a fresh audit to calculate your next strategy — enter your details above to unlock.</Text>
           </GlassCard>
         ) : (
           <GlassCard>
@@ -846,4 +849,19 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   adjustNew: { color: Colors.success, fontSize: FontSize.lg, fontWeight: '800', marginTop: 8 },
 
   input: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, color: Colors.text, fontSize: FontSize.md, borderWidth: 1, borderColor: Colors.border, fontWeight: '600' },
+
+  bodyCompCard: { marginBottom: Spacing.lg, borderWidth: 1 },
+  bodyCompTitle: { color: Colors.text, fontSize: FontSize.md, fontWeight: '800', marginBottom: 4 },
+  bodyCompDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 19, marginBottom: Spacing.md },
+  bodyCompSyncNote: { color: Colors.success, fontSize: FontSize.xs, fontWeight: '700', marginBottom: Spacing.sm },
+  bodyCompInputRow: { flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.sm },
+  bodyCompSyncBtn: { marginBottom: Spacing.md },
+  bodyCompSyncLink: { color: Colors.accent, fontSize: FontSize.xs, fontWeight: '700' },
+  bodyCompToggleBtn: { marginBottom: Spacing.sm },
+  bodyCompToggle: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '700' },
+  bodyCompSegmental: { marginBottom: Spacing.md },
+  bodyCompHint: { color: Colors.textMuted, fontSize: 11, lineHeight: 16, marginBottom: Spacing.sm },
+  lockedCard: { borderColor: Colors.danger, borderWidth: 1 },
+  lockedTitle: { color: Colors.danger, fontSize: FontSize.md, fontWeight: '800', marginBottom: 6 },
+  lockedDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, lineHeight: 19 },
 });

@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, ScrollView, Share, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Share, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { showAlert } from '../../src/components/ThemedAlert';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import GlassCard from '../../src/components/GlassCard';
@@ -39,7 +40,7 @@ export default function SettingsScreen() {
     if (value) {
       const granted = await requestNotificationPermissions();
       if (!granted) {
-        Alert.alert('Permission needed', 'Allow notifications for AuraFit in your phone settings to turn this on.');
+        showAlert('Permission needed', 'Allow notifications for AuraFit in your phone settings to turn this on.');
         return;
       }
       await scheduleWeighInReminders();
@@ -51,7 +52,7 @@ export default function SettingsScreen() {
   };
 
   const handleLogout = () => {
-    Alert.alert('Log out?', "Your data stays on this device either way — you just won't sync until you sign back in.", [
+    showAlert('Log out?', "Your data stays on this device either way — you just won't sync until you sign back in.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Log Out', style: 'destructive', onPress: () => signOut() },
     ]);
@@ -70,19 +71,19 @@ export default function SettingsScreen() {
         const evalRes = evaluateEpoch(subDLog, seed.workoutLogs, profile);
         if (evalRes) await addEpochSnapshot(evalRes.snapshot);
       }
-      Alert.alert('✅ Done', `Loaded ${seed.dailyLogs.length} days, 4 epochs, ${seed.workoutLogs.length} workouts.`);
-    } catch { Alert.alert('Error', 'Failed to load seed data.'); }
+      showAlert('✅ Done', `Loaded ${seed.dailyLogs.length} days, 4 epochs, ${seed.workoutLogs.length} workouts.`);
+    } catch { showAlert('Error', 'Failed to load seed data.'); }
     setSeedLoading(false);
   };
 
   const handleExport = async () => {
     const data = JSON.stringify({ profile, dailyLogs, workoutLogs, frequentFoods }, null, 2);
     try { await Share.share({ message: data, title: 'AuraFit Data Export' }); }
-    catch { Alert.alert('Error', 'Failed to export.'); }
+    catch { showAlert('Error', 'Failed to export.'); }
   };
 
   const handleReset = () => {
-    Alert.alert('⚠️ Reset All Data', 'Deletes everything on this device.', [
+    showAlert('⚠️ Reset All Data', 'Deletes everything on this device.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => { await clearAll(); router.replace('/onboarding'); } },
     ]);

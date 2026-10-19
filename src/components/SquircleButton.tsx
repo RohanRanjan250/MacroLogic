@@ -61,7 +61,14 @@ export default function SquircleButton({
   const fontSize = { sm: FontSize.sm, md: FontSize.md, lg: FontSize.lg }[size];
 
   return (
-    <Animated.View style={[style, { transform: [{ scale }] }]}>
+    // alignSelf: 'stretch' guarantees this wrapper always has a definite
+    // cross-axis size from its parent (e.g. full card width when centered
+    // in a column) — without it, a lone percentage width on the inner
+    // button below has nothing reliable to resolve against. The caller's
+    // `style` (flex/width/minWidth/margin and friends) stays on the INNER
+    // button only, same as before, since those values are written assuming
+    // they apply directly to the button's own box model.
+    <Animated.View style={{ transform: [{ scale }], alignSelf: 'stretch' }}>
       <TouchableOpacity
         onPress={onPress}
         onPressIn={onPressIn}
@@ -70,9 +77,10 @@ export default function SquircleButton({
         activeOpacity={0.85}
         style={[
           styles.btn,
-          { backgroundColor: bgColor, paddingVertical: padV, paddingHorizontal: padH, width: '100%' },
+          { backgroundColor: bgColor, paddingVertical: padV, paddingHorizontal: padH },
           borderStyle,
           disabled && styles.disabled,
+          style,
         ]}
       >
         {loading ? (

@@ -1,6 +1,6 @@
-// Voice-filled workout sets — say "bench press 3 sets of 20, 30, 40 kg with
-// very high intensity" and it gets parsed into a matched exercise + sets you
-// just review and save. Speech capture itself (expo-speech-recognition) is a
+// Voice-filled workout sets — say "bench press 3 sets of 20, 25, 30 each 8
+// reps with 8, 8.5, 9 rpe" and it gets parsed into a matched exercise + sets
+// you just review and save. Speech capture itself (expo-speech-recognition) is a
 // native module — like Health Connect, it only works in a real dev build,
 // not Expo Go, so every call here is wrapped defensively. The actual
 // recording UI lives in src/components/VoiceLogButton.tsx, which is only
@@ -39,17 +39,19 @@ export interface ParsedWorkoutVoice {
 
 const PARSE_PROMPT = `You are a gym-logging assistant. The user spoke a sentence describing one exercise's sets out loud.
 Extract it into JSON ONLY, no markdown, no explanation:
-{"exerciseName": "...", "sets": [{"weight": 0, "reps": 0}], "intensity": "low|moderate|high|very_high"}
+{"exerciseName": "...", "sets": [{"weight": 0, "reps": 0, "rpe": 0}]}
 
 Rules:
 - weight is in kilograms. If the user says pounds/lbs, convert to kg (divide by 2.2046).
 - If a set's reps aren't explicitly said, reuse the most recently stated rep count in the sentence, or default to 8 if none was ever stated.
-- If the user gives a list of weights for one exercise (e.g. "20, 30, 40kg"), treat it as one set per weight, in that order.
-- "intensity" comes from words like "easy/light" (low), "moderate/normal" (moderate), "hard/heavy" (high), "very hard/max effort/failure" (very_high). Default "moderate" if not mentioned.
+- If the user gives a list of weights for one exercise (e.g. "20, 25, 30kg"), treat it as one set per weight, in that order.
+- rpe (Rate of Perceived Exertion, 1-10 scale — half-points like 8.5 are valid) per set:
+  - If the user gives a list of RPE numbers matching the number of sets (e.g. "with 8, 8.5, 9 rpe"), assign them to the sets in that same order.
+  - If the user gives one RPE number for the whole exercise, apply it to every set.
+  - If the user only uses descriptive words instead of numbers — "easy/light" ≈ 5, "moderate/normal" ≈ 7, "hard/heavy" ≈ 8, "very hard/max effort/failure" ≈ 9.5 — apply that estimate to every set.
+  - If intensity/RPE isn't mentioned at all, use 7 for every set.
 
 Spoken text: `;
-
-const INTENSITY_TO_RPE: Record<string, number> = { low: 5, moderate: 7, high: 8, very_high: 9.5 };
 
 /**
  * Turns a transcript into a matched exercise + structured sets. Returns null
@@ -76,9 +78,8 @@ export async function parseWorkoutVoice(transcript: string): Promise<ParsedWorko
       (spokenLower && spokenLower.includes(e.name.toLowerCase()))
     ) || null;
 
-    const rpe = INTENSITY_TO_RPE[parsed.intensity] ?? 7;
     const sets = Array.isArray(parsed.sets)
-      ? parsed.sets.map((s: any) => ({ weight: Number(s.weight) || 0, reps: Number(s.reps) || 8, rpe }))
+      ? parsed.sets.map((s: any) => ({ weight: Number(s.weight) || 0, reps: Number(s.reps) || 8, rpe: Number(s.rpe) || 7 }))
       : [];
 
     if (sets.length === 0 || !spokenName) {

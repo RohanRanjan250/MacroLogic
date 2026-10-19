@@ -1,18 +1,17 @@
 import React, { useState, useRef, useMemo } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TextInput,
-  TouchableOpacity, Animated, Dimensions, KeyboardAvoidingView, Platform, Alert,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Animated, Dimensions, KeyboardAvoidingView, Platform } from 'react-native';
+import { showAlert } from '../src/components/ThemedAlert';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
 import { useStore, Profile } from '../src/store';
 import {
   calculateDynamicSurplus, calculateDynamicDeficit, deriveIntensity,
-  ACTIVITY_MULT, INTENSITY_LABELS, JOB_ACTIVITY_OPTIONS, JobActivity,
+  ACTIVITY_MULT, INTENSITY_LABELS, JOB_ACTIVITY_OPTIONS, JobActivity, getSafeRateRange,
 } from '../src/lib/planning';
 import SquircleButton from '../src/components/SquircleButton';
 import GlassCard from '../src/components/GlassCard';
 import { router } from 'expo-router';
+import { localDateStr } from '../src/lib/date';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const STEPS = ['Bio-Stats', 'Activity', 'Goal', 'Timeline', 'Your Plan'];
@@ -111,6 +110,11 @@ export default function OnboardingScreen() {
   }, [height, weight, age, bodyFat, sex, intensity, goal, bulkStyle, cutStyle, targetWeight, targetMonths]);
 
   // ——— Goal Feasibility Warnings ———
+  // Instead of a flat "that's too fast" warning, tell the user the actual
+  // minimum timeline their selected style can safely achieve — derived from
+  // the same lean/aggressive safe-rate caps the brain itself enforces
+  // (getSafeRateRange), so a lean bulk and an aggressive bulk correctly
+  // report different minimums for the same weight goal.
   const feasibilityWarnings = useMemo(() => {
     const w = parseFloat(weight) || 70;
     const h = parseFloat(height) || 170;
@@ -123,20 +127,29 @@ export default function OnboardingScreen() {
       const targetBMI = tw / (heightM * heightM);
 
       if (goal === 'cut' && targetBMI < 18.5) {
-        warnings.push(`⚠️ Target weight ${tw}kg gives you a BMI of ${targetBMI.toFixed(1)}, which is underweight. Consider a higher target.`);
+        warnings.push(`Target weight ${tw}kg gives you a BMI of ${targetBMI.toFixed(1)}, which is underweight. Consider a higher target.`);
       }
 
-      const weeklyRate = Math.abs(tw - w) / (tm * 4.33);
-      if (goal === 'bulk' && weeklyRate > 0.5) {
-        warnings.push(`⚠️ Gaining ${weeklyRate.toFixed(2)} kg/week is aggressive and will likely result in excessive fat gain. Consider extending your timeline.`);
-      }
-      if (goal === 'cut' && weeklyRate > 1.0) {
-        warnings.push(`⚠️ Losing ${weeklyRate.toFixed(2)} kg/week risks significant muscle loss. A safer rate is 0.5–0.75 kg/week.`);
+      const weightDelta = Math.abs(tw - w);
+      if (weightDelta > 0 && (goal === 'bulk' || goal === 'cut')) {
+        const style = goal === 'bulk' ? bulkStyle : cutStyle;
+        const { max } = getSafeRateRange(goal, style);
+        const maxKgPerWeek = (max * 7) / 7700;
+        const minMonthsNeeded = weightDelta / maxKgPerWeek / 4.345;
+
+        if (tm < minMonthsNeeded) {
+          const rounded = Math.ceil(minMonthsNeeded * 10) / 10;
+          const verb = goal === 'bulk' ? 'gain' : 'lose';
+          const suggestion = style === 'lean'
+            ? `You can switch to Aggressive for a faster (but riskier) pace, or extend your timeline to at least ~${rounded} months.`
+            : `This is already the faster, more aggressive pace — extend your timeline to at least ~${rounded} months.`;
+          warnings.push(`To ${verb} ${weightDelta.toFixed(1)}kg safely with a ${style} ${goal}, you need at least ~${rounded} months. ${suggestion}`);
+        }
       }
     }
 
     return warnings;
-  }, [weight, height, targetWeight, targetMonths, goal]);
+  }, [weight, height, targetWeight, targetMonths, goal, bulkStyle, cutStyle]);
 
   const calculateAndSave = async () => {
     const h = parseFloat(height) || 170;
@@ -150,7 +163,7 @@ export default function OnboardingScreen() {
       trainingDays, trainingHoursPerSession: trainingHours, jobActivity, intensity, goal, bulkStyle, cutStyle,
       targetWeight: parseFloat(targetWeight) || undefined,
       targetMonths: parseInt(targetMonths) || undefined,
-      goalSetDate: new Date().toISOString().split('T')[0],
+      goalSetDate: localDateStr(),
       bmr: calcMacros.bmr, tdee: calcMacros.tdee, calorieBudget: calcMacros.calorieBudget,
       protein: calcMacros.protein, fat: calcMacros.fat, carbs: calcMacros.carbs,
       onboardingComplete: true,
@@ -213,7 +226,6 @@ export default function OnboardingScreen() {
 
   const renderStep1 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepEmoji}>🏋️</Text>
       <Text style={styles.stepTitle}>Training Activity</Text>
       <Text style={styles.stepDesc}>How often and how hard do you train?</Text>
       <Text style={styles.inputLabel}>Training Days / Week</Text>
@@ -244,7 +256,7 @@ export default function OnboardingScreen() {
 
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: Spacing.lg, marginBottom: Spacing.sm }}>
         <Text style={[styles.inputLabel, { marginTop: 0, marginBottom: 0 }]}>Daily Activity (Besides Training)</Text>
-        <TouchableOpacity style={{ marginLeft: 8 }} onPress={() => Alert.alert('Why we ask this', 'Someone with a desk job and someone with a physically demanding job burn very different amounts of energy even if they train the exact same way — so we ask about your day job separately from your training, then combine both to estimate your true activity level automatically.')}>
+        <TouchableOpacity style={{ marginLeft: 8 }} onPress={() => showAlert('Why we ask this', 'Someone with a desk job and someone with a physically demanding job burn very different amounts of energy even if they train the exact same way — so we ask about your day job separately from your training, then combine both to estimate your true activity level automatically.')}>
           <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ color: Colors.textSecondary, fontSize: 12, fontWeight: '800' }}>i</Text>
           </View>
@@ -268,21 +280,20 @@ export default function OnboardingScreen() {
 
       <View style={styles.computedIntensityCard}>
         <Text style={styles.computedIntensityLabel}>Estimated Activity Level</Text>
-        <Text style={styles.computedIntensityValue}>{INTENSITY_LABELS[intensity]} · ×{ACTIVITY_MULT[intensity]}</Text>
+        <Text style={styles.computedIntensityValue}>{INTENSITY_LABELS[intensity]}</Text>
       </View>
     </View>
   );
 
   const renderStep2 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepEmoji}>🎯</Text>
       <Text style={styles.stepTitle}>Your Objective</Text>
       <Text style={styles.stepDesc}>What are you training for?</Text>
       {renderChoice(
         [
-          { label: 'Bulk', value: 'bulk', icon: '💪' },
-          { label: 'Cut', value: 'cut', icon: '🔪' },
-          { label: 'Maintain', value: 'maintain', icon: '⚖️' },
+          { label: 'Bulk', value: 'bulk' },
+          { label: 'Cut', value: 'cut' },
+          { label: 'Maintain', value: 'maintain' },
         ],
         goal, setGoal
       )}
@@ -291,8 +302,8 @@ export default function OnboardingScreen() {
           <Text style={[styles.inputLabel, { marginTop: Spacing.lg }]}>Bulk Style</Text>
           {renderChoice(
             [
-              { label: 'Lean (+200-400)', value: 'lean', icon: '🐢' },
-              { label: 'Aggressive (+400-600)', value: 'aggressive', icon: '🚀' },
+              { label: 'Lean', value: 'lean' },
+              { label: 'Aggressive', value: 'aggressive' },
             ],
             bulkStyle, setBulkStyle
           )}
@@ -303,8 +314,8 @@ export default function OnboardingScreen() {
           <Text style={[styles.inputLabel, { marginTop: Spacing.lg }]}>Cut Style</Text>
           {renderChoice(
             [
-              { label: 'Lean (-400)', value: 'lean', icon: '🐢' },
-              { label: 'Aggressive (-750)', value: 'aggressive', icon: '🔥' },
+              { label: 'Lean', value: 'lean' },
+              { label: 'Aggressive', value: 'aggressive' },
             ],
             cutStyle, setCutStyle
           )}
@@ -314,14 +325,14 @@ export default function OnboardingScreen() {
       <GlassCard style={{ marginTop: Spacing.lg }}>
         <Text style={styles.goalInfo}>
           {goal === 'bulk'
-            ? `🥩 Protein: ${calcMacros.proteinMult}g/kg — Lower during surplus because energy from carbs protects muscle.`
+            ? `Protein: ${calcMacros.proteinMult}g/kg — Lower during surplus because energy from carbs protects muscle.`
             : goal === 'cut'
-            ? `🥩 Protein: ${calcMacros.proteinMult}g/kg — Higher during deficit to prevent muscle breakdown.`
-            : `🥩 Protein: ${calcMacros.proteinMult}g/kg — Standard maintenance ratio.`
+            ? `Protein: ${calcMacros.proteinMult}g/kg — Higher during deficit to prevent muscle breakdown.`
+            : `Protein: ${calcMacros.proteinMult}g/kg — Standard maintenance ratio.`
           }
         </Text>
         <Text style={styles.goalInfo}>
-          🧈 Fat: clamped to 0.8–1.2 g/kg for hormonal health. Extra calories go to carbs for gym fuel.
+          Fat: clamped to 0.8–1.2 g/kg for hormonal health. Extra calories go to carbs for gym fuel.
         </Text>
       </GlassCard>
     </View>
@@ -329,7 +340,6 @@ export default function OnboardingScreen() {
 
   const renderStep3 = () => (
     <View style={styles.stepContent}>
-      <Text style={styles.stepEmoji}>📅</Text>
       <Text style={styles.stepTitle}>Timeline</Text>
       <Text style={styles.stepDesc}>Set a target to track your progress.</Text>
       {renderInput('Target Weight', targetWeight, setTargetWeight, 'kg')}
@@ -337,8 +347,8 @@ export default function OnboardingScreen() {
 
       {parseFloat(targetWeight) > 0 && parseInt(targetMonths) > 0 && parseFloat(weight) > 0 && (
         <GlassCard style={{ marginTop: Spacing.sm }}>
-          <Text style={{ color: Colors.textSecondary, fontSize: 13, fontWeight: '600' }}>Live Weekly Gain Preview:</Text>
-          <Text style={{ color: Colors.accent, fontSize: 16, fontWeight: '800', marginTop: 4 }}>
+          <Text style={styles.gainPreviewLabel}>Live Weekly Gain Preview</Text>
+          <Text style={styles.gainPreviewValue}>
             {((parseFloat(targetWeight) - parseFloat(weight)) / (parseInt(targetMonths) * 4.34)).toFixed(2)} kg / week
           </Text>
         </GlassCard>
@@ -402,7 +412,7 @@ export default function OnboardingScreen() {
       {/* Brain disclaimer */}
       <GlassCard style={{ marginTop: Spacing.md, borderColor: Colors.accent + '44' }}>
         <Text style={styles.brainDisclaimer}>
-          🧠 These are <Text style={{ color: Colors.accent, fontWeight: '800' }}>baseline estimates</Text>. After 21 days of logging, the AuraFit Brain will override these formulas with your actual measured expenditure.
+          These are <Text style={{ color: Colors.accent, fontWeight: '800' }}>baseline estimates</Text>. After 21 days of logging, the AuraFit Brain will override these formulas with your actual measured expenditure.
         </Text>
       </GlassCard>
 
@@ -448,7 +458,7 @@ export default function OnboardingScreen() {
         {step < STEPS.length - 1 ? (
           <SquircleButton title="Continue" onPress={next} style={{ flex: step > 0 ? 1 : undefined, minWidth: step === 0 ? '100%' as any : undefined }} />
         ) : (
-          <SquircleButton title="Let's Go 🚀" variant="success" onPress={calculateAndSave} style={{ flex: 1 }} />
+          <SquircleButton title="Let's Go" variant="success" onPress={calculateAndSave} style={{ flex: 1 }} />
         )}
       </View>
     </KeyboardAvoidingView>
@@ -553,6 +563,8 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   macroValue: { fontSize: FontSize.xl, fontWeight: '800' },
   macroLabel: { color: Colors.textSecondary, fontSize: FontSize.xs, fontWeight: '600', marginTop: 2, textTransform: 'uppercase' },
   macroSub: { color: Colors.textMuted, fontSize: 10, fontWeight: '600', marginTop: 1 },
+  gainPreviewLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
+  gainPreviewValue: { color: Colors.accent, fontSize: FontSize.md, fontWeight: '800', marginTop: 4 },
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: Colors.border },
   infoLabel: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
   infoValue: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '700' },

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { showAlert } from '../src/components/ThemedAlert';
 import { router } from 'expo-router';
 import { useStore } from '../src/store';
 import { useAuth } from '../src/auth';
@@ -24,11 +25,11 @@ export default function ProfileDetailScreen() {
     setSaving(true);
     await setProfile({ ...profile, name: name.trim() || undefined });
     setSaving(false);
-    Alert.alert('✅ Saved');
+    showAlert('✅ Saved');
   };
 
   const handleDelete = () => {
-    Alert.alert(
+    showAlert(
       'Delete account?',
       session
         ? 'This erases your logs, workouts, and profile from the cloud and this device, then signs you out. This cannot be undone.'
@@ -46,7 +47,7 @@ export default function ProfileDetailScreen() {
               await clearAll();
               router.replace('/sign-in');
             } catch (e) {
-              Alert.alert('Error', 'Could not fully delete your data — check your connection and try again.');
+              showAlert('Error', 'Could not fully delete your data — check your connection and try again.');
               setDeleting(false);
             }
           },

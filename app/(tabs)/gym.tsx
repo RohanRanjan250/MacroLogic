@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
-  Alert, Modal, Dimensions, Vibration,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Dimensions, Vibration } from 'react-native';
+import { showAlert } from '../../src/components/ThemedAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
 import { useThemeColors, useGradients } from '../../src/themeContext';
@@ -13,6 +11,7 @@ import { getExercisesByCategory, getExercisesByMuscle, getExerciseById, Exercise
 import { getGymStreak } from '../../src/lib/expenditure';
 import { isVoiceRecognitionSupported, ParsedWorkoutVoice } from '../../src/lib/voiceWorkout';
 import { LinearGradient } from 'expo-linear-gradient';
+import { localDateStr } from '../../src/lib/date';
 
 const SCREEN_W = Dimensions.get('window').width;
 
@@ -76,7 +75,7 @@ export default function GymScreen() {
   
     const today = new Date();
     today.setHours(0,0,0,0);
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = localDateStr(today);
     if (todayStr > maxDateStr) maxDateStr = todayStr;
   
     if (minDateStr === "9999-99-99") return [];
@@ -88,24 +87,24 @@ export default function GymScreen() {
     endMon.setDate(endMon.getDate() - ((endMon.getDay() + 6) % 7));
   
     for (let ptr = new Date(startMon); ptr <= endMon; ptr.setDate(ptr.getDate() + 7)) {
-       const ptrMonStr = ptr.toISOString().split('T')[0];
+       const ptrMonStr = localDateStr(ptr);
        let wCount = 0;
        for (let d = 0; d < 7; d++) {
           const check = new Date(ptr); check.setDate(check.getDate() + d);
-          if (workoutDays.has(check.toISOString().split('T')[0])) wCount++;
+          if (workoutDays.has(localDateStr(check))) wCount++;
        }
        weeksMap.set(ptrMonStr, wCount);
     }
   
     const currMon = new Date(today);
     currMon.setDate(currMon.getDate() - ((today.getDay() + 6) % 7));
-    const currMonStr = currMon.toISOString().split('T')[0];
+    const currMonStr = localDateStr(currMon);
   
     const chains: { start: string, end: string }[] = [];
     let currentChain: { start: string, end: string } | null = null;
     
     for (let ptr = new Date(startMon); ptr <= endMon; ptr.setDate(ptr.getDate() + 7)) {
-       const monStr = ptr.toISOString().split('T')[0];
+       const monStr = localDateStr(ptr);
        const wCount = weeksMap.get(monStr) || 0;
        const isActive = wCount >= 4 || monStr === currMonStr;
   
@@ -118,14 +117,14 @@ export default function GymScreen() {
              let firstWorkoutDate = new Date(ptr);
              for (let d = 0; d < 7; d++) {
                const check = new Date(ptr); check.setDate(check.getDate() + d);
-               if (workoutDays.has(check.toISOString().split('T')[0])) {
+               if (workoutDays.has(localDateStr(check))) {
                  firstWorkoutDate = check;
                  break;
                }
              }
-             currentChain = { start: firstWorkoutDate.toISOString().split('T')[0], end: chainEnd.toISOString().split('T')[0] };
+             currentChain = { start: localDateStr(firstWorkoutDate), end: localDateStr(chainEnd) };
           } else {
-             currentChain.end = chainEnd.toISOString().split('T')[0];
+             currentChain.end = localDateStr(chainEnd);
           }
        } else {
           if (currentChain) { chains.push(currentChain); currentChain = null; }
@@ -234,8 +233,7 @@ export default function GymScreen() {
       }
       return [...prev, { exerciseId, exerciseName, sets }];
     });
-    startRestTimer(90);
-    Alert.alert('Voice logged', `${exerciseName}: ${sets.length} set${sets.length > 1 ? 's' : ''} added. Review below, then tap Save Workout.`);
+    showAlert('Voice logged', `${exerciseName}: ${sets.length} set${sets.length > 1 ? 's' : ''} added. Review below, then tap Save Workout.`);
   };
 
   const renderVoiceLogButton = () => {
@@ -280,8 +278,8 @@ export default function GymScreen() {
   };
 
   const saveWorkout = async () => {
-    if (activeExercises.length === 0) { Alert.alert('Empty', 'Add some exercises first!'); return; }
-    const today = new Date().toISOString().split('T')[0];
+    if (activeExercises.length === 0) { showAlert('Empty', 'Add some exercises first!'); return; }
+    const today = localDateStr();
     const workout: WorkoutLog = {
       id: Date.now().toString(),
       date: today,
@@ -291,7 +289,7 @@ export default function GymScreen() {
     await addWorkoutLog(workout);
     await updateDailyLog(today, { isRestDay: false });
     setActiveExercises([]);
-    Alert.alert('Workout Saved', 'Great session! Keep pushing.');
+    showAlert('Workout Saved', 'Great session! Keep pushing.');
   };
 
   // Volume chart
@@ -641,12 +639,12 @@ export default function GymScreen() {
                     {week.map((item, dIdx) => {
                       if (!item) return <View key={`empty-${dIdx}`} style={styles.calDaySlot} />;
                       
-                      const dStr = item.toISOString().split('T')[0];
+                      const dStr = localDateStr(item);
                       const isWorkout = workoutSet.has(dStr);
                       const inStreak = isDayInStreak(dStr);
                       
-                      const isFirstInStreak = inStreak && (dIdx === 0 || !week[dIdx - 1] || !isDayInStreak(week[dIdx - 1]!.toISOString().split('T')[0]));
-                      const isLastInStreak = inStreak && (dIdx === 6 || !week[dIdx + 1] || !isDayInStreak(week[dIdx + 1]!.toISOString().split('T')[0]));
+                      const isFirstInStreak = inStreak && (dIdx === 0 || !week[dIdx - 1] || !isDayInStreak(localDateStr(week[dIdx - 1]!)));
+                      const isLastInStreak = inStreak && (dIdx === 6 || !week[dIdx + 1] || !isDayInStreak(localDateStr(week[dIdx + 1]!)));
 
                       return (
                         <View key={dStr} style={[

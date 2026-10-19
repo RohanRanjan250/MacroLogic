@@ -1,26 +1,40 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { makeRedirectUri } from 'expo-auth-session';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { isExpoGo } from './lib/expoGoGuard';
 
 WebBrowser.maybeCompleteAuthSession();
+
+const SKIP_KEY = 'aurafit_skipped_signin';
 
 interface AuthContextValue {
   session: Session | null;
   loading: boolean;
+  /** Only ever usable in Expo Go (see isExpoGo) — real builds keep sign-in
+   *  mandatory. Lets dev testing skip Google OAuth without weakening the
+   *  requirement in anything actually shipped. */
+  skipped: boolean;
   signInWithGoogle: () => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
+  skipSignIn: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [skipped, setSkipped] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (isExpoGo()) {
+      AsyncStorage.getItem(SKIP_KEY).then(v => { if (v === '1') setSkipped(true); });
+    }
+
     if (!isSupabaseConfigured) { setLoading(false); return; }
 
     supabase.auth.getSession().then(({ data }) => {
@@ -33,6 +47,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => listener.subscription.unsubscribe();
+  }, []);
+
+  const skipSignIn = useCallback(async () => {
+    if (!isExpoGo()) return; // no-op outside Expo Go — sign-in stays mandatory in real builds
+    setSkipped(true);
+    await AsyncStorage.setItem(SKIP_KEY, '1');
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -68,7 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, loading, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ session, loading, skipped, signInWithGoogle, signOut, skipSignIn }}>
       {children}
     </AuthContext.Provider>
   );

@@ -2,6 +2,7 @@ import { DailyLog, WorkoutLog, Profile, BrainInsight, EpochSnapshot } from '../s
 import { gaussianSmooth, getCreatineStreak } from './expenditure';
 import { calculatePlan, calculateDynamicSurplus, calculateDynamicDeficit, getSafeRateRange } from './planning';
 import { getExerciseById, getExercisesForSegment, BodySegment } from './exercises';
+import { localDateStr } from './date';
 
 function daysBetween(dateA: string, dateB: string): number {
   return Math.round((new Date(dateB).getTime() - new Date(dateA).getTime()) / 86400000);
@@ -226,7 +227,7 @@ export function findPerformanceCorrelations(
     // Previous day's carbs
     const prevDate = new Date(wDate);
     prevDate.setDate(prevDate.getDate() - 1);
-    const prevStr = prevDate.toISOString().split('T')[0];
+    const prevStr = localDateStr(prevDate);
     const prevLog = dailyLogs.find(l => l.date === prevStr);
     if (!prevLog) continue;
 
@@ -673,7 +674,7 @@ export function checkDeepRecovery(epochSnapshots: EpochSnapshot[]): BrainInsight
   if (stalledTwice) {
     return {
       id: `deep-recovery-${Date.now()}`,
-      date: new Date().toISOString().split('T')[0],
+      date: localDateStr(),
       type: 'suggestion',
       title: 'DEEP RECOVERY MODE INITIATED',
       body: 'Rohan, you have stalled/regressed for 42 consecutive days. High fatigue + no strength gains. AI Diagnosis: Your nervous system is overtaxed. Move Pull-day to Thursday for the next 21 days to allow total recovery.',
@@ -692,7 +693,7 @@ export function generateInsights(
   profile: Profile,
   epochSnapshots: EpochSnapshot[] = []
 ): (BrainInsight | null)[] {
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const insights: (BrainInsight | null)[] = [];
 
   // 1. Metabolic mirror
@@ -797,7 +798,7 @@ export function checkRegionalFatTrend(dailyLogs: DailyLog[]): BrainInsight | nul
   // meaningful absolute amount — otherwise a flat/cutting body trips this on noise.
   if (worst.delta - avgDelta < 0.5 || worst.delta < 0.5) return null;
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const label = SEGMENT_LABELS[worst.segment];
   const recs = getExercisesForSegment(worst.segment).slice(0, 3).map(e => e.name);
 
@@ -834,7 +835,7 @@ export function checkUnilateralImbalance(workoutLogs: WorkoutLog[], dailyLogs: D
     }
   }
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const latestSegmental = [...dailyLogs]
     .filter(l => l.segmentalFat)
     .sort((a, b) => b.date.localeCompare(a.date))[0]?.segmentalFat;
@@ -969,7 +970,7 @@ export function checkGoalSafety(
   profile: Profile,
   latestEpoch: EpochSnapshot | null
 ): GoalSafetyResult {
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const noop: GoalSafetyResult = { warning: null, autoCorrection: null, profileUpdates: {} };
 
   if (profile.goal === 'maintain') return noop;

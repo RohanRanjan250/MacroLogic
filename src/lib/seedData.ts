@@ -5,6 +5,7 @@
 // shuffled generic meals or an approximated diet, so the "Load Test Data"
 // button produces logs that look like this person actually eating their plan.
 import { DailyLog, FoodEntry, WorkoutLog, FrequentFood } from '../store';
+import { localDateStr } from './date';
 
 function rand(min: number, max: number) {
   return Math.round(min + Math.random() * (max - min));
@@ -17,7 +18,7 @@ function randFloat(min: number, max: number, decimals = 1) {
 function dateStr(daysAgo: number): string {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().split('T')[0];
+  return localDateStr(d);
 }
 
 // ——————————————————————————————————————————————

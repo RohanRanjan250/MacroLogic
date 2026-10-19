@@ -8,6 +8,7 @@
 // a custom dev build (`eas build --profile development`) — see app/health-sync.tsx.
 import { Platform } from 'react-native';
 import { isExpoGo } from './expoGoGuard';
+import { localDateStr } from './date';
 
 export interface HealthReading {
   weight?: number;  // kg
@@ -112,7 +113,7 @@ export async function readLatestBodyComposition(): Promise<HealthReading> {
         weight: weightSample ? Math.round(weightSample.quantity * 10) / 10 : undefined,
         // HealthKit's "%" unit for BodyFatPercentage is a 0-1 fraction, not 0-100.
         bodyFat: bodyFatSample ? Math.round(bodyFatSample.quantity * 100 * 10) / 10 : undefined,
-        date: latestDate ? latestDate.toISOString().split('T')[0] : undefined,
+        date: latestDate ? localDateStr(latestDate) : undefined,
       };
     }
   } catch {

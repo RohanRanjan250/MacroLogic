@@ -11,6 +11,7 @@ import SquircleButton from '../src/components/SquircleButton';
 import { useStore, FoodEntry } from '../src/store';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../src/theme';
 import { useThemeColors } from '../src/themeContext';
+import { localDateStr } from '../src/lib/date';
 
 const EXTRA_MICRO_KEYS = [
   'vitaminB1', 'vitaminB2', 'vitaminB3', 'vitaminB5', 'vitaminB6', 'biotin', 'folicAcid',
@@ -47,7 +48,7 @@ export default function QuickAddModal() {
   const Colors = useThemeColors();
   const styles = useMemo(() => makeStyles(Colors), [Colors]);
   const { frequentFoods, getOrCreateDailyLog, addDailyLog } = useStore();
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const todayLog = getOrCreateDailyLog(today);
 
   const [qtys, setQtys] = useState<Record<string, number>>({});
@@ -145,7 +146,6 @@ export default function QuickAddModal() {
                       placeholder="0"
                       placeholderTextColor={Colors.textMuted}
                     />
-                    <Text style={styles.stepperX}>{food.unit}</Text>
                     <TouchableOpacity style={[styles.stepperBtn, styles.stepperBtnAdd]} onPress={() => changeQty(food.id, qty + 1)}>
                       <Text style={styles.stepperTextAdd}>+</Text>
                     </TouchableOpacity>
@@ -208,7 +208,6 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     color: Colors.text, fontSize: FontSize.sm, fontWeight: '800', minWidth: 34, textAlign: 'center',
     backgroundColor: Colors.surface, borderRadius: BorderRadius.sm, borderWidth: 1, borderColor: Colors.cardBorder, paddingVertical: 4,
   },
-  stepperX: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '700' },
 
   footer: {
     position: 'absolute', left: 0, right: 0, bottom: 0,

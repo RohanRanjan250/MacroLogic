@@ -5,11 +5,12 @@ import { StoreProvider, useStore } from '../src/store';
 import { AuthProvider, useAuth } from '../src/auth';
 import { ThemeProvider, useTheme } from '../src/themeContext';
 import SyncManager from '../src/components/SyncManager';
+import { ThemedAlertHost } from '../src/components/ThemedAlert';
 import { View, ActivityIndicator } from 'react-native';
 
 function RootNavigation() {
   const { profile, loaded, setProfile } = useStore();
-  const { session, loading: authLoading } = useAuth();
+  const { session, skipped, loading: authLoading } = useAuth();
   const { colors: Colors, mode } = useTheme();
   const router = useRouter();
   const segments = useSegments();
@@ -29,15 +30,16 @@ function RootNavigation() {
 
     const isOnboarding = segments[0] === 'onboarding';
     const isSignIn = segments[0] === 'sign-in';
+    const signedInOrSkipped = !!session || skipped;
 
-    if (!session) {
+    if (!signedInOrSkipped) {
       if (!isSignIn) router.replace('/sign-in');
     } else if (!profile?.onboardingComplete) {
       if (!isOnboarding) router.replace('/onboarding');
     } else if (isOnboarding || isSignIn) {
       router.replace('/(tabs)');
     }
-  }, [loaded, authLoading, session, profile?.onboardingComplete, segments]);
+  }, [loaded, authLoading, session, skipped, profile?.onboardingComplete, segments]);
 
   if (!loaded || authLoading) {
     return (
@@ -79,6 +81,7 @@ export default function RootLayout() {
       <StoreProvider>
         <AuthProvider>
           <RootNavigation />
+          <ThemedAlertHost />
         </AuthProvider>
       </StoreProvider>
     </ThemeProvider>

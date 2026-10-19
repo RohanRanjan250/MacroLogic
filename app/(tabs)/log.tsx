@@ -1,8 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TextInput, Alert,
-  KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions, LayoutAnimation,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TextInput, KeyboardAvoidingView, Platform, TouchableOpacity, Modal, Dimensions, LayoutAnimation } from 'react-native';
+import { showAlert } from '../../src/components/ThemedAlert';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
@@ -16,6 +14,7 @@ import { estimateMacros } from '../../src/lib/gemini';
 import { readLatestBodyComposition } from '../../src/lib/health';
 import { LineChart } from 'react-native-chart-kit';
 import { LinearGradient } from 'expo-linear-gradient';
+import { localDateStr } from '../../src/lib/date';
 
 const SCREEN_W = Dimensions.get('window').width;
 const WATER_STEP = 250;
@@ -74,7 +73,7 @@ export default function LogScreen() {
     profile, dailyLogs, getDailyLog, getOrCreateDailyLog, addDailyLog, updateDailyLog,
     frequentFoods, setProfile,
   } = useStore();
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const todayLog = getOrCreateDailyLog(today);
 
   // Active section
@@ -118,7 +117,7 @@ export default function LogScreen() {
 
     const windowStart = new Date(todayDate);
     windowStart.setDate(windowStart.getDate() - (dow - windowStartDow));
-    const windowStartStr = windowStart.toISOString().split('T')[0];
+    const windowStartStr = localDateStr(windowStart);
 
     // Already handled (logged or explicitly skipped) earlier in this same window?
     const alreadyHandledThisWindow = profile.lastWeightPromptDate && profile.lastWeightPromptDate >= windowStartStr;
@@ -215,7 +214,7 @@ export default function LogScreen() {
     await addDailyLog({ ...todayLog, ...totals, foodEntries: entries, creatine: creatineFlag });
     setTileQtys({});
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    Alert.alert('✅ Synced!', `Added ${newEntries.length} items.`);
+    showAlert('✅ Synced!', `Added ${newEntries.length} items.`);
   };
 
   // ——— AI Food Logger ———
@@ -232,7 +231,7 @@ export default function LogScreen() {
     }
     catch { 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert('Error', 'Failed to estimate macros.'); 
+      showAlert('Error', 'Failed to estimate macros.'); 
     }
     setAiLoading(false);
   };
@@ -256,7 +255,7 @@ export default function LogScreen() {
     const totals = recalcTotals(entries);
     await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
     setAiResult(null); setAiInput('');
-    Alert.alert('✅ Added', `${entry.description} logged.`);
+    showAlert('✅ Added', `${entry.description} logged.`);
   };
 
   // ——— Water ———
@@ -280,7 +279,7 @@ export default function LogScreen() {
     const labels: string[] = [];
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(now); d.setDate(d.getDate() - i);
-      const ds = d.toISOString().split('T')[0];
+      const ds = localDateStr(d);
       const log = getDailyLog(ds);
       data.push((log as any)?.[key] || 0);
       const step = days <= 7 ? 1 : days <= 30 ? 5 : 15;
@@ -500,7 +499,10 @@ export default function LogScreen() {
     <GlassCard>
       <View style={styles.aiHeader}>
         <Text style={styles.sectionTitle}>AI Deviation Log</Text>
-        <Text style={styles.scannerIcon}>📸 Scan Label</Text>
+        <View style={styles.scannerRow}>
+          <Ionicons name="camera-outline" size={14} color={Colors.accent} />
+          <Text style={styles.scannerIcon}>Scan Label</Text>
+        </View>
       </View>
       <TextInput
         style={[styles.input, styles.aiInput]}
@@ -683,11 +685,11 @@ export default function LogScreen() {
       {/* Weight Popup */}
       <Modal visible={showWeightPopup} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <GlassCard glow style={styles.weightCard}>
-            <Text style={styles.weightTitle}>⚖️ Weigh-In Time!</Text>
+          <GlassCard style={styles.weightCard}>
+            <Text style={styles.weightTitle}>Weigh-In Time</Text>
             <Text style={styles.weightDesc}>About 3x a week — log your weight (and body fat %, if you've got a reading) to keep the brain accurate.</Text>
             {(weightFromHealth || bodyFatFromHealth) && (
-              <Text style={{ color: Colors.success, fontSize: 12, fontWeight: '700', marginBottom: Spacing.sm }}>
+              <Text style={styles.healthSyncNote}>
                 {weightFromHealth && bodyFatFromHealth ? 'Weight & body fat synced from Health.' : weightFromHealth ? 'Weight synced from Health — add body fat if you have it.' : 'Body fat synced from Health — add your weight.'}
               </Text>
             )}
@@ -705,8 +707,8 @@ export default function LogScreen() {
               placeholderTextColor={Colors.textMuted}
             />
             {profile?.healthSyncEnabled && !(weightFromHealth && bodyFatFromHealth) && (
-              <TouchableOpacity onPress={tryHealthSync} style={{ marginTop: Spacing.sm }}>
-                <Text style={{ color: Colors.accent, fontSize: 12, fontWeight: '700' }}>Measure & Sync from Health</Text>
+              <TouchableOpacity onPress={tryHealthSync} style={styles.healthSyncBtn}>
+                <Text style={styles.healthSyncLink}>Measure & Sync from Health</Text>
               </TouchableOpacity>
             )}
             <View style={styles.weightActions}>
@@ -876,6 +878,7 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   emptyText: { color: Colors.textMuted, fontSize: FontSize.sm, textAlign: 'center', paddingVertical: Spacing.lg },
 
   aiHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
+  scannerRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   scannerIcon: { color: Colors.accent, fontSize: FontSize.sm, fontWeight: '800' },
 
   // Charts
@@ -892,6 +895,9 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   weightCard: { width: '100%', alignItems: 'center', padding: Spacing.xl },
   weightTitle: { color: Colors.text, fontSize: FontSize.xl, fontWeight: '800', marginBottom: 8 },
   weightDesc: { color: Colors.textSecondary, fontSize: FontSize.sm, textAlign: 'center', marginBottom: Spacing.lg },
+  healthSyncNote: { color: Colors.success, fontSize: FontSize.xs, fontWeight: '700', marginBottom: Spacing.sm },
+  healthSyncBtn: { marginTop: Spacing.sm },
+  healthSyncLink: { color: Colors.accent, fontSize: FontSize.xs, fontWeight: '700' },
   weightInput: { width: 150, textAlign: 'center', fontSize: FontSize.xl, fontWeight: '800' },
   weightUnit: { color: Colors.textMuted, fontSize: FontSize.sm, fontWeight: '700', marginTop: 4 },
   weightActions: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.lg, width: '100%' },
