@@ -12,6 +12,7 @@ import { useStore } from '../../src/store';
 import { useAuth } from '../../src/auth';
 import { useTheme } from '../../src/themeContext';
 import { healthPlatformLabel } from '../../src/lib/health';
+import { isExpoGo } from '../../src/lib/expoGoGuard';
 import { requestNotificationPermissions, cancelAllReminders, scheduleWeighInReminders } from '../../src/lib/notifications';
 import { BorderRadius, FontSize, Spacing, ColorPalette } from '../../src/theme';
 
@@ -101,6 +102,12 @@ export default function SettingsScreen() {
 
   const moreRows: RowDef[] = [
     { icon: 'download-outline', label: 'Export Data', onPress: handleExport },
+  ];
+
+  // Dev-only tools — seeding fake data and a one-tap full reset make no
+  // sense to expose to a real user in a shipped build, same reasoning as
+  // the sign-in skip link (see isExpoGo).
+  const devRows: RowDef[] = [
     { icon: 'flask-outline', label: seedLoading ? 'Loading…' : 'Load 90 Days Test Data', onPress: handleSeedData },
     { icon: 'trash-outline', label: 'Reset All Data', onPress: handleReset, danger: true },
   ];
@@ -176,6 +183,7 @@ export default function SettingsScreen() {
       </View>
 
       {renderGroup('More', moreRows)}
+      {isExpoGo() && renderGroup('Dev Tools', devRows)}
 
       {/* Account / sign in-out */}
       <GlassCard>

@@ -73,7 +73,7 @@ If a value is not on the label, use 0. Read the label carefully.`;
  * own JSON schema (e.g. voiceWorkout.ts parsing a spoken set description)
  * without duplicating the endpoint/key/thinking-disable plumbing here.
  */
-export async function callGeminiText(prompt: string): Promise<string | null> {
+export async function callGeminiText(prompt: string, signal?: AbortSignal): Promise<string | null> {
   if (!isGeminiConfigured) return null;
   try {
     const body = {
@@ -84,11 +84,13 @@ export async function callGeminiText(prompt: string): Promise<string | null> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     });
     if (!response.ok) return null;
     const data = await response.json();
     return extractText(data) || null;
   } catch {
+    // Includes the abort case (caller cancelled) — same "nothing usable" result either way.
     return null;
   }
 }

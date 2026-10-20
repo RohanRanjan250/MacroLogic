@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Dimensions, Vibration } from 'react-native';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Dimensions } from 'react-native';
 import { showAlert } from '../../src/components/ThemedAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { Spacing, FontSize, BorderRadius, ColorPalette } from '../../src/theme';
@@ -25,9 +25,6 @@ export default function GymScreen() {
   const gymStreak = useMemo(() => getGymStreak(workoutLogs), [workoutLogs]);
   const [pplType, setPplType] = useState<PPLType>('push');
   const [activeExercises, setActiveExercises] = useState<ExerciseLog[]>([]);
-  const [showTimer, setShowTimer] = useState(false);
-  const [timerSeconds, setTimerSeconds] = useState(90);
-  const timerRef = useRef<any>(null);
   // Checked once — true only inside a real dev build where the native speech
   // module actually exists; stays false (no crash) in Expo Go.
   const [voiceSupported] = useState(() => isVoiceRecognitionSupported());
@@ -173,26 +170,6 @@ export default function GymScreen() {
     return null;
   }, [workoutLogs]);
 
-  const startRestTimer = useCallback((seconds = 90) => {
-    setTimerSeconds(seconds);
-    setShowTimer(true);
-    if (timerRef.current) clearInterval(timerRef.current);
-    let remaining = seconds;
-    timerRef.current = setInterval(() => {
-      remaining--;
-      setTimerSeconds(remaining);
-      if (remaining <= 0) {
-        clearInterval(timerRef.current);
-        Vibration.vibrate([0, 400, 200, 400]);
-        setShowTimer(false);
-      }
-    }, 1000);
-  }, []);
-
-  useEffect(() => {
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, []);
-
   const addExercise = (ex: Exercise) => {
     if (swapIdx !== null) {
       const updated = [...activeExercises];
@@ -255,7 +232,6 @@ export default function GymScreen() {
     const nextSide = lastSet.side === 'left' ? 'right' : lastSet.side === 'right' ? 'left' : undefined;
     updated[exIdx].sets.push({ ...lastSet, ...(nextSide ? { side: nextSide } : {}) });
     setActiveExercises(updated);
-    startRestTimer(90);
   };
 
   const updateSet = (exIdx: number, setIdx: number, field: keyof WorkoutSet, value: string) => {
@@ -345,7 +321,7 @@ export default function GymScreen() {
 
         {/* Muscle Gain Indicator */}
         {muscleGainIndicator && (
-          <GlassCard glow>
+          <GlassCard>
             <View style={styles.muscleRow}>
               <Ionicons name="trending-up" size={22} color={Colors.success} style={styles.muscleIcon} />
               <View>
@@ -551,19 +527,6 @@ export default function GymScreen() {
               ))}
             </ScrollView>
           </View>
-        </View>
-      </Modal>
-
-      {/* Rest Timer Modal */}
-      <Modal visible={showTimer} transparent animationType="fade">
-        <View style={styles.timerOverlay}>
-          <GlassCard glow style={styles.timerCard}>
-            <Text style={styles.timerLabel}>REST</Text>
-            <Text style={styles.timerValue}>
-              {Math.floor(timerSeconds / 60)}:{(timerSeconds % 60).toString().padStart(2, '0')}
-            </Text>
-            <SquircleButton title="Skip" variant="ghost" onPress={() => { if (timerRef.current) clearInterval(timerRef.current); setShowTimer(false); }} />
-          </GlassCard>
         </View>
       </Modal>
 
@@ -807,12 +770,6 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   pickerPrev: { color: Colors.textMuted, fontSize: FontSize.xs, fontWeight: '600', marginTop: 2 },
   pickerAdded: { color: Colors.success, fontSize: 16, fontWeight: '700', padding: 8 },
   pickerAdd: { color: Colors.accent, fontSize: 20, fontWeight: '700', padding: 8 },
-
-  // Timer
-  timerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
-  timerCard: { width: '100%', alignItems: 'center', padding: Spacing.xl },
-  timerLabel: { color: Colors.textSecondary, fontSize: FontSize.md, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 2, marginBottom: Spacing.sm },
-  timerValue: { color: Colors.accent, fontSize: 72, fontWeight: '900', marginBottom: Spacing.lg },
 
   // Calendar Matching Reference
   calendarOverlay: { flex: 1, backgroundColor: Colors.bg, paddingTop: 60, paddingHorizontal: Spacing.lg },

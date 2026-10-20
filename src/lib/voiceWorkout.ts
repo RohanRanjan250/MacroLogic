@@ -54,14 +54,38 @@ Rules:
 Spoken text: `;
 
 /**
- * Turns a transcript into a matched exercise + structured sets. Returns null
- * if Gemini isn't configured/reachable or nothing usable came back — the
- * caller falls back to manual entry either way.
+ * Picks the best exercise match for what was heard. A plain "X.includes(Y)"
+ * substring check was matching "Incline Bench Press" to the shorter "Bench
+ * Press" entry (since "bench press" is a substring of "incline bench
+ * press", and that entry happens to come first in the catalog) — so among
+ * every name that matches either direction, this prefers the LONGEST one,
+ * which is always the more specific exercise.
  */
-export async function parseWorkoutVoice(transcript: string): Promise<ParsedWorkoutVoice | null> {
-  const text = await callGeminiText(PARSE_PROMPT + transcript);
+function matchExercise(spokenLower: string): Exercise | null {
+  if (!spokenLower) return null;
+
+  const exact = EXERCISES.find(e => e.name.toLowerCase() === spokenLower);
+  if (exact) return exact;
+
+  const candidates = EXERCISES.filter(e => {
+    const nameLower = e.name.toLowerCase();
+    return spokenLower.includes(nameLower) || nameLower.includes(spokenLower);
+  });
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => b.name.length - a.name.length);
+  return candidates[0];
+}
+
+/**
+ * Turns a transcript into a matched exercise + structured sets. Returns null
+ * if Gemini isn't configured/reachable, the request was cancelled (signal),
+ * or nothing usable came back — the caller falls back to manual entry either way.
+ */
+export async function parseWorkoutVoice(transcript: string, signal?: AbortSignal): Promise<ParsedWorkoutVoice | null> {
+  const text = await callGeminiText(PARSE_PROMPT + transcript, signal);
   if (!text) {
-    console.warn('[VoiceWorkout] Gemini returned nothing for transcript:', transcript);
+    if (!signal?.aborted) console.warn('[VoiceWorkout] Gemini returned nothing for transcript:', transcript);
     return null;
   }
   try {
@@ -71,12 +95,7 @@ export async function parseWorkoutVoice(transcript: string): Promise<ParsedWorko
     const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
     const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
     const spokenName = String(parsed.exerciseName || '').trim();
-    const spokenLower = spokenName.toLowerCase();
-    const exercise = EXERCISES.find(e =>
-      e.name.toLowerCase() === spokenLower ||
-      e.name.toLowerCase().includes(spokenLower) ||
-      (spokenLower && spokenLower.includes(e.name.toLowerCase()))
-    ) || null;
+    const exercise = matchExercise(spokenName.toLowerCase());
 
     const sets = Array.isArray(parsed.sets)
       ? parsed.sets.map((s: any) => ({ weight: Number(s.weight) || 0, reps: Number(s.reps) || 8, rpe: Number(s.rpe) || 7 }))

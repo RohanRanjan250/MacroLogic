@@ -7,6 +7,7 @@ import GlassCard from '../../src/components/GlassCard';
 import SquircleButton from '../../src/components/SquircleButton';
 import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
+import FeatureTour from '../../src/components/FeatureTour';
 import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety } from '../../src/lib/brain';
 import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend, getBodyFatTrend } from '../../src/lib/expenditure';
 import { readLatestBodyComposition } from '../../src/lib/health';
@@ -729,6 +730,10 @@ export default function DashboardScreen() {
         </View>
       </TouchableOpacity>
     </Modal>
+
+    {profile && !profile.hasSeenFeatureTour && (
+      <FeatureTour onDone={() => setProfile({ ...profile, hasSeenFeatureTour: true })} />
+    )}
     </>
   );
 }

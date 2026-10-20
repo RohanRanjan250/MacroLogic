@@ -40,6 +40,8 @@ export interface Profile {
   healthSyncEnabled?: boolean;
   // Local reminder notifications — see src/lib/notifications.ts
   notificationsEnabled?: boolean;
+  // Set once the first-launch feature tour (src/components/FeatureTour.tsx) has been shown
+  hasSeenFeatureTour?: boolean;
 }
 
 export interface FoodEntry {

@@ -27,28 +27,68 @@ export default function VoiceLogButton({ onParsed }: Props) {
   // ref (not just the `transcript` state) to reliably read the latest heard
   // text rather than whatever was captured in a stale closure.
   const transcriptRef = useRef('');
+  // With continuous:true, each pause in speech finalizes the CURRENT
+  // utterance and the next 'result' event starts counting from zero again —
+  // reading only e.results[0].transcript on every event was overwriting
+  // (not appending), so anything said before a pause got silently dropped.
+  // This tracks everything already finalized so later utterances append
+  // instead of replacing.
+  const finalizedRef = useRef('');
+  const abortRef = useRef<AbortController | null>(null);
 
   const finalize = async () => {
     const heard = transcriptRef.current;
     if (!heard.trim()) return;
     setParsing(true);
-    const result = await parseWorkoutVoice(heard);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const result = await parseWorkoutVoice(heard, controller.signal);
+    const wasCancelled = controller.signal.aborted;
+    abortRef.current = null;
     setParsing(false);
+    if (wasCancelled) return; // user hit cancel — stay quiet, don't show a failure alert
     if (!result) {
       showAlert(
         'Could not parse that',
-        `Heard: "${heard}"\n\nTry again, e.g. "bench press 3 sets of 20, 30, 40 kg with very high intensity".`
+        `Heard: "${heard}"\n\nTry again, e.g. "bench press 3 sets of 20, 25, 30 kg, each 8 reps, with 8, 8.5, 9 rpe".`
       );
       return;
     }
     onParsed(result);
     setTranscript('');
     transcriptRef.current = '';
+    finalizedRef.current = '';
+  };
+
+  const cancelParsing = () => {
+    // Actually aborts the in-flight Gemini request — no point burning the
+    // API call just to throw its answer away once the user's already
+    // decided to re-record.
+    abortRef.current?.abort();
+    setParsing(false);
+    setTranscript('');
+    transcriptRef.current = '';
+    finalizedRef.current = '';
   };
 
   useSpeechRecognitionEvent('result', (e) => {
     const t = e.results?.[0]?.transcript;
-    if (t) { setTranscript(t); transcriptRef.current = t; }
+    if (!t) return;
+    if (e.isFinal) {
+      // This utterance is done — fold it permanently into the accumulator
+      // so the next (post-pause) utterance appends after it instead of
+      // starting over.
+      finalizedRef.current = finalizedRef.current ? `${finalizedRef.current} ${t}` : t;
+      setTranscript(finalizedRef.current);
+      transcriptRef.current = finalizedRef.current;
+    } else {
+      // Still-in-progress utterance — show it live appended after whatever's
+      // already finalized, but don't commit it until it finalizes (or the
+      // session ends) in case the recognizer still revises it.
+      const live = finalizedRef.current ? `${finalizedRef.current} ${t}` : t;
+      setTranscript(live);
+      transcriptRef.current = live;
+    }
   });
 
   // This is the ONE place parsing happens — whether the session ended
@@ -73,12 +113,14 @@ export default function VoiceLogButton({ onParsed }: Props) {
     }
     setTranscript('');
     transcriptRef.current = '';
+    finalizedRef.current = '';
     setListening(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // continuous: true — keeps listening through natural pauses (e.g.
     // between "3 sets" and "of 20, 30, 40 kg") instead of ending the
     // session at the very first silence, which was cutting people off
-    // mid-sentence before they finished.
+    // mid-sentence before they finished. Since it no longer auto-stops
+    // quickly, the "tap again when done" hint below matters more now.
     ExpoSpeechRecognitionModule.start({ lang: 'en-US', interimResults: true, continuous: true });
   };
 
@@ -88,25 +130,37 @@ export default function VoiceLogButton({ onParsed }: Props) {
   };
 
   return (
-    <View style={styles.container}>
-      <TouchableOpacity
-        style={[styles.micBtn, listening && styles.micBtnActive]}
-        onPress={listening ? stop : start}
-        disabled={parsing}
-      >
-        {parsing ? (
-          <Text style={styles.micBtnText}>…</Text>
-        ) : listening ? (
-          <Ionicons name="stop" size={18} color="#FFFFFF" />
-        ) : (
-          <Ionicons name="mic-outline" size={20} color={Colors.accent} />
-        )}
-      </TouchableOpacity>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.label}>{listening ? 'Listening — tap to stop' : parsing ? 'Parsing…' : 'Voice Log'}</Text>
-        {!!transcript && <Text style={styles.transcript} numberOfLines={2}>{transcript}</Text>}
-        {!listening && !transcript && !parsing && (
-          <Text style={styles.hint}>e.g. "bench press 3 sets of 20, 30, 40 kg, very high intensity"</Text>
+    <View>
+      {listening && (
+        <View style={styles.tipBubble}>
+          <Text style={styles.tipText}>Tap the mic again when you're done — don't wait for it to auto-stop.</Text>
+        </View>
+      )}
+      <View style={styles.container}>
+        <TouchableOpacity
+          style={[styles.micBtn, listening && styles.micBtnActive]}
+          onPress={listening ? stop : start}
+          disabled={parsing}
+        >
+          {parsing ? (
+            <Text style={styles.micBtnText}>…</Text>
+          ) : listening ? (
+            <Ionicons name="stop" size={18} color="#FFFFFF" />
+          ) : (
+            <Ionicons name="mic-outline" size={20} color={Colors.accent} />
+          )}
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.label}>{listening ? 'Listening — tap to stop' : parsing ? 'Parsing…' : 'Voice Log'}</Text>
+          {!!transcript && <Text style={styles.transcript} numberOfLines={2}>{transcript}</Text>}
+          {!listening && !transcript && !parsing && (
+            <Text style={styles.hint}>e.g. "bench press 3 sets of 20, 25, 30 kg, each 8 reps, with 8, 8.5, 9 rpe"</Text>
+          )}
+        </View>
+        {parsing && (
+          <TouchableOpacity onPress={cancelParsing} style={styles.cancelBtn}>
+            <Ionicons name="close" size={16} color={Colors.textSecondary} />
+          </TouchableOpacity>
         )}
       </View>
     </View>
@@ -119,6 +173,12 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
     backgroundColor: Colors.surface, borderRadius: BorderRadius.lg,
     padding: Spacing.md, borderWidth: 1, borderColor: Colors.border, marginBottom: Spacing.md,
   },
+  tipBubble: {
+    backgroundColor: Colors.accentDim, borderRadius: BorderRadius.md,
+    padding: Spacing.sm, marginBottom: Spacing.sm,
+    borderWidth: 1, borderColor: Colors.accentGlow,
+  },
+  tipText: { color: Colors.accentLight, fontSize: 11, lineHeight: 15, fontWeight: '600' },
   micBtn: {
     width: 44, height: 44, borderRadius: 22, backgroundColor: Colors.accentDim,
     borderWidth: 1, borderColor: Colors.accent, alignItems: 'center', justifyContent: 'center',
@@ -128,4 +188,8 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   label: { color: Colors.text, fontSize: FontSize.sm, fontWeight: '800' },
   transcript: { color: Colors.textSecondary, fontSize: FontSize.xs, marginTop: 2, fontWeight: '600' },
   hint: { color: Colors.textMuted, fontSize: 11, marginTop: 2, fontWeight: '600' },
+  cancelBtn: {
+    width: 28, height: 28, borderRadius: 14, backgroundColor: Colors.surfaceElevated,
+    alignItems: 'center', justifyContent: 'center',
+  },
 });
