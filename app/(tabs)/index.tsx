@@ -8,7 +8,7 @@ import SquircleButton from '../../src/components/SquircleButton';
 import StatCard from '../../src/components/StatCard';
 import SvgRing from '../../src/components/SvgRing';
 import FeatureTour from '../../src/components/FeatureTour';
-import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety } from '../../src/lib/brain';
+import { evaluateEpoch, generateInsights, runTruthCheck, getNextBlockStrategy, recomputeTargets, checkGoalSafety, checkGoalCompletion } from '../../src/lib/brain';
 import { calcExpenditure, checkAutoAdjust, getCalorieStreak, getCreatineStreak, getProteinStreak, getWaterStreak, getWeightTrend, getBodyFatTrend } from '../../src/lib/expenditure';
 import { readLatestBodyComposition } from '../../src/lib/health';
 import { refreshMealReminders, refreshBodyCompReminder } from '../../src/lib/notifications';
@@ -178,6 +178,23 @@ export default function DashboardScreen() {
     if (safety.autoCorrection) addInsight(safety.autoCorrection);
     if (Object.keys(safety.profileUpdates).length > 0) {
       profileUpdates = { ...profileUpdates, ...safety.profileUpdates };
+      shouldUpdateProfile = true;
+    }
+
+    // Goal completion — within tolerance of targetWeight switches to
+    // maintenance automatically and asks (once) for a new target; ignoring
+    // that prompt just means maintenance continues, which is the intended
+    // fallback, not an error state.
+    const completion = checkGoalCompletion({ ...workingProfile, ...profileUpdates });
+    if (completion.insight) addInsight(completion.insight);
+    if (Object.keys(completion.profileUpdates).length > 0) {
+      const maintainProfile = { ...workingProfile, ...profileUpdates, ...completion.profileUpdates };
+      const recomputed = recomputeTargets(maintainProfile, workingProfile.learnedExpenditure || workingProfile.tdee, epochSnapshots.length);
+      profileUpdates = {
+        ...profileUpdates, ...completion.profileUpdates,
+        calorieBudget: recomputed.calorieBudget, protein: recomputed.protein,
+        fat: recomputed.fat, carbs: recomputed.carbs,
+      };
       shouldUpdateProfile = true;
     }
 

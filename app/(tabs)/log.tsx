@@ -76,6 +76,31 @@ export default function LogScreen() {
   const today = localDateStr();
   const todayLog = getOrCreateDailyLog(today);
 
+  // ——— Date backfill — lets someone log a day they forgot, instead of
+  // every entry silently landing on "today" regardless of what it was
+  // actually eaten on. Capped at 13 days back; the weigh-in popup below
+  // stays tied to the real `today` on purpose (it's a live nudge, not
+  // something you backfill). ———
+  const MAX_BACKFILL_DAYS = 13;
+  const addDaysToDateStr = (dateStr: string, delta: number): string => {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + delta);
+    return localDateStr(dt);
+  };
+  const [selectedDate, setSelectedDate] = useState(today);
+  const selectedLog = getOrCreateDailyLog(selectedDate);
+  const isToday = selectedDate === today;
+  const minBackfillDate = addDaysToDateStr(today, -MAX_BACKFILL_DAYS);
+  const canGoBack = selectedDate > minBackfillDate;
+  const canGoForward = selectedDate < today;
+  const goPrevDay = () => { if (canGoBack) setSelectedDate(addDaysToDateStr(selectedDate, -1)); };
+  const goNextDay = () => { if (canGoForward) setSelectedDate(addDaysToDateStr(selectedDate, 1)); };
+  const selectedDateLabel = (() => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  })();
+
   // Active section
   const [activeSection, setActiveSection] = useState<LogSection>('budget');
 
@@ -174,7 +199,7 @@ export default function LogScreen() {
     const now = new Date();
     const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
     const newEntries: FoodEntry[] = [];
-    let creatineFlag = todayLog.creatine;
+    let creatineFlag = selectedLog.creatine;
 
     for (const food of frequentFoods) {
       const qty = tileQtys[food.id] || 0;
@@ -209,9 +234,9 @@ export default function LogScreen() {
 
       newEntries.push(e as FoodEntry);
     }
-    const entries = [...todayLog.foodEntries, ...newEntries];
+    const entries = [...selectedLog.foodEntries, ...newEntries];
     const totals = recalcTotals(entries);
-    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries, creatine: creatineFlag });
+    await addDailyLog({ ...selectedLog, ...totals, foodEntries: entries, creatine: creatineFlag });
     setTileQtys({});
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     showAlert('✅ Synced!', `Added ${newEntries.length} items.`);
@@ -251,20 +276,20 @@ export default function LogScreen() {
       calcium: aiResult.calcium, sodium: aiResult.sodium,
       source: 'ai',
     };
-    const entries = [...todayLog.foodEntries, entry];
+    const entries = [...selectedLog.foodEntries, entry];
     const totals = recalcTotals(entries);
-    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries });
+    await addDailyLog({ ...selectedLog, ...totals, foodEntries: entries });
     setAiResult(null); setAiInput('');
     showAlert('✅ Added', `${entry.description} logged.`);
   };
 
   // ——— Water ———
-  const currentWaterLiters = todayLog.water || ((todayLog.waterMl || 0) / 1000);
-  const addWater = async () => await updateDailyLog(today, { water: currentWaterLiters + 0.25 });
-  const removeWater = async () => await updateDailyLog(today, { water: Math.max(0, currentWaterLiters - 0.25) });
+  const currentWaterLiters = selectedLog.water || ((selectedLog.waterMl || 0) / 1000);
+  const addWater = async () => await updateDailyLog(selectedDate, { water: currentWaterLiters + 0.25 });
+  const removeWater = async () => await updateDailyLog(selectedDate, { water: Math.max(0, currentWaterLiters - 0.25) });
 
   // ——— Rest day ———
-  const toggleRestDay = async () => await updateDailyLog(today, { isRestDay: !todayLog.isRestDay });
+  const toggleRestDay = async () => await updateDailyLog(selectedDate, { isRestDay: !selectedLog.isRestDay });
 
   // ——— HISTORY CHARTS ———
   const [calorieRange, setCalorieRange] = useState<TimeRange>('1W');
@@ -357,16 +382,16 @@ export default function LogScreen() {
       <GlassCard>
         <View style={styles.budgetHeader}>
           <Text style={styles.budgetLabel}>Remaining</Text>
-          <Text style={[styles.budgetValue, { color: todayLog.calories > budget ? Colors.danger : Colors.accent }]}>
-            {Math.max(0, budget - todayLog.calories)} kcal
+          <Text style={[styles.budgetValue, { color: selectedLog.calories > budget ? Colors.danger : Colors.accent }]}>
+            {Math.max(0, budget - selectedLog.calories)} kcal
           </Text>
         </View>
-        <ProgressBar value={todayLog.calories / budget} color={todayLog.calories > budget ? Colors.danger : Colors.accent} />
+        <ProgressBar value={selectedLog.calories / budget} color={selectedLog.calories > budget ? Colors.danger : Colors.accent} />
         <View style={styles.macroMini}>
-          <Text style={[styles.macroTag, { color: Colors.danger }]}>P: {Math.round(todayLog.protein)}g</Text>
-          <Text style={[styles.macroTag, { color: Colors.success }]}>C: {Math.round(todayLog.carbs)}g</Text>
-          <Text style={[styles.macroTag, { color: Colors.warning }]}>F: {Math.round(todayLog.fat)}g</Text>
-          {(todayLog.fiber || 0) > 0 && <Text style={[styles.macroTag, { color: Colors.textSecondary }]}>Fiber: {Math.round(todayLog.fiber || 0)}g</Text>}
+          <Text style={[styles.macroTag, { color: Colors.danger }]}>P: {Math.round(selectedLog.protein)}g</Text>
+          <Text style={[styles.macroTag, { color: Colors.success }]}>C: {Math.round(selectedLog.carbs)}g</Text>
+          <Text style={[styles.macroTag, { color: Colors.warning }]}>F: {Math.round(selectedLog.fat)}g</Text>
+          {(selectedLog.fiber || 0) > 0 && <Text style={[styles.macroTag, { color: Colors.textSecondary }]}>Fiber: {Math.round(selectedLog.fiber || 0)}g</Text>}
         </View>
       </GlassCard>
       {/* Water */}
@@ -399,7 +424,7 @@ export default function LogScreen() {
     const now = new Date();
     const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
     
-    let creatineFlag = todayLog.creatine;
+    let creatineFlag = selectedLog.creatine;
     if (food.isSupplement && food.name.toLowerCase().includes('creatine')) {
       creatineFlag = true;
     }
@@ -426,9 +451,9 @@ export default function LogScreen() {
       }
     }
 
-    const entries = [...todayLog.foodEntries, e as FoodEntry];
+    const entries = [...selectedLog.foodEntries, e as FoodEntry];
     const totals = recalcTotals(entries);
-    await addDailyLog({ ...todayLog, ...totals, foodEntries: entries, creatine: creatineFlag });
+    await addDailyLog({ ...selectedLog, ...totals, foodEntries: entries, creatine: creatineFlag });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
@@ -537,9 +562,9 @@ export default function LogScreen() {
 
   const renderEaten = () => (
     <>
-      {todayLog.foodEntries.length > 0 ? (
+      {selectedLog.foodEntries.length > 0 ? (
         <GlassCard>
-          {todayLog.foodEntries.map((entry, idx) => (
+          {selectedLog.foodEntries.map((entry, idx) => (
             <View key={entry.id || idx} style={styles.foodLogItem}>
               <View style={styles.foodLogLeft}>
                 <Text style={styles.foodLogTime}>{entry.time}</Text>
@@ -557,14 +582,14 @@ export default function LogScreen() {
           ))}
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total</Text>
-            <Text style={[styles.totalValue, { color: Colors.accent }]}>{todayLog.calories} kcal</Text>
-            <Text style={[styles.totalValue, { color: Colors.danger }]}>P: {Math.round(todayLog.protein)}g</Text>
-            <Text style={[styles.totalValue, { color: Colors.success }]}>C: {Math.round(todayLog.carbs)}g</Text>
+            <Text style={[styles.totalValue, { color: Colors.accent }]}>{selectedLog.calories} kcal</Text>
+            <Text style={[styles.totalValue, { color: Colors.danger }]}>P: {Math.round(selectedLog.protein)}g</Text>
+            <Text style={[styles.totalValue, { color: Colors.success }]}>C: {Math.round(selectedLog.carbs)}g</Text>
           </View>
         </GlassCard>
       ) : (
         <GlassCard>
-          <Text style={styles.emptyText}>Nothing logged yet today. Use Quick Log or AI Logger!</Text>
+          <Text style={styles.emptyText}>{isToday ? 'Nothing logged yet today.' : `Nothing logged for ${selectedDateLabel}.`} Use Quick Log or AI Logger!</Text>
         </GlassCard>
       )}
     </>
@@ -584,17 +609,17 @@ export default function LogScreen() {
   const renderMicros = () => (
     <>
       <GlassCard>
-        <Text style={styles.chartLabel}>Today</Text>
-        <VitaminBar name="Vitamin C" value={todayLog.vitaminC || 0} unit="mg" target={90} />
-        <VitaminBar name="Vitamin B12" value={todayLog.vitaminB12 || 0} unit="mcg" target={2.4} />
-        <VitaminBar name="Iron" value={todayLog.iron || 0} unit="mg" target={8} />
-        <VitaminBar name="Calcium" value={todayLog.calcium || 0} unit="mg" target={1000} />
-        <VitaminBar name="Fiber" value={todayLog.fiber || 0} unit="g" target={25} />
-        <VitaminBar name="Sodium" value={todayLog.sodium || 0} unit="mg" target={2300} />
-        
+        <Text style={styles.chartLabel}>{isToday ? 'Today' : selectedDateLabel}</Text>
+        <VitaminBar name="Vitamin C" value={selectedLog.vitaminC || 0} unit="mg" target={90} />
+        <VitaminBar name="Vitamin B12" value={selectedLog.vitaminB12 || 0} unit="mcg" target={2.4} />
+        <VitaminBar name="Iron" value={selectedLog.iron || 0} unit="mg" target={8} />
+        <VitaminBar name="Calcium" value={selectedLog.calcium || 0} unit="mg" target={1000} />
+        <VitaminBar name="Fiber" value={selectedLog.fiber || 0} unit="g" target={25} />
+        <VitaminBar name="Sodium" value={selectedLog.sodium || 0} unit="mg" target={2300} />
+
         {/* Dynamic Extended Supplements */}
         {EXTRA_MICROS.map(m => {
-          const val = (todayLog as any)[m.key];
+          const val = (selectedLog as any)[m.key];
           if (!val || val <= 0) return null;
           return <VitaminBar key={m.key} name={m.label} value={val} unit={m.unit} target={m.target} />;
         })}
@@ -621,20 +646,33 @@ export default function LogScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* Header */}
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>Daily Log</Text>
-            <Text style={styles.date}>
-              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-            </Text>
+            <View style={styles.dateNavRow}>
+              <TouchableOpacity onPress={goPrevDay} disabled={!canGoBack} style={styles.dateNavBtn}>
+                <Ionicons name="chevron-back" size={18} color={canGoBack ? Colors.text : Colors.textMuted} />
+              </TouchableOpacity>
+              <Text style={styles.date}>{isToday ? 'Today' : selectedDateLabel}</Text>
+              <TouchableOpacity onPress={goNextDay} disabled={!canGoForward} style={styles.dateNavBtn}>
+                <Ionicons name="chevron-forward" size={18} color={canGoForward ? Colors.text : Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
           </View>
           <TouchableOpacity
-            style={[styles.restDayBtn, todayLog.isRestDay && styles.restDayBtnActive]}
+            style={[styles.restDayBtn, selectedLog.isRestDay && styles.restDayBtnActive]}
             onPress={toggleRestDay}
           >
-            <Ionicons name={todayLog.isRestDay ? 'bed-outline' : 'barbell-outline'} size={16} color={todayLog.isRestDay ? Colors.warning : Colors.textSecondary} />
-            {todayLog.isRestDay && <Text style={styles.restDayText}>Rest</Text>}
+            <Ionicons name={selectedLog.isRestDay ? 'bed-outline' : 'barbell-outline'} size={16} color={selectedLog.isRestDay ? Colors.warning : Colors.textSecondary} />
+            {selectedLog.isRestDay && <Text style={styles.restDayText}>Rest</Text>}
           </TouchableOpacity>
         </View>
+
+        {!isToday && (
+          <TouchableOpacity style={styles.backToTodayPill} onPress={() => setSelectedDate(today)}>
+            <Ionicons name="time-outline" size={13} color={Colors.accent} />
+            <Text style={styles.backToTodayText}>Editing a past day — tap to return to Today</Text>
+          </TouchableOpacity>
+        )}
 
         {/* ═══════ SECTION GRID — all 6 visible at once, no scrolling to discover them ═══════ */}
         <View style={styles.tabGrid}>
@@ -789,9 +827,18 @@ const makeStyles = (Colors: ColorPalette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.bg },
   content: { padding: Spacing.lg, paddingTop: 60 },
 
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.md },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: Spacing.sm },
   title: { color: Colors.text, fontSize: FontSize.xxl, fontWeight: '800' },
-  date: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600', marginTop: 4 },
+  date: { color: Colors.textSecondary, fontSize: FontSize.sm, fontWeight: '600' },
+  dateNavRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  dateNavBtn: { padding: 2 },
+  backToTodayPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
+    backgroundColor: Colors.accentDim, borderRadius: BorderRadius.full,
+    paddingHorizontal: 12, paddingVertical: 6, marginBottom: Spacing.md,
+    borderWidth: 1, borderColor: Colors.accentGlow,
+  },
+  backToTodayText: { color: Colors.accentLight, fontSize: 11, fontWeight: '700' },
 
   restDayBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1.5, borderColor: Colors.border },
   restDayBtnActive: { borderColor: Colors.warning, backgroundColor: Colors.warningDim },

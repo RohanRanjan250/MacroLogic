@@ -86,6 +86,7 @@ interface TruthCheckResult {
   explanation: string;
   waterRetentionFlag?: boolean;
   waterRetentionPauseUntil?: number;
+  lowAdherence?: boolean; // true when the correction was skipped for being too sparse to trust
 }
 
 /**
@@ -143,6 +144,24 @@ export function runTruthCheck(
   // Filter outliers
   const clean = filterOutliers(recent);
   if (clean.length < 5) return null;
+
+  // Adherence check — the filters above only confirm 5+ qualifying entries
+  // EXIST somewhere in history, not that they're actually clustered into a
+  // real ~14-day window. A once-a-week logger could hit 5-7 qualifying days
+  // spread across months; correcting expenditure off a "window" that stale
+  // would be confidently wrong. Require the entries to be reasonably dense
+  // within their own calendar span before trusting them.
+  const spanDays = daysBetween(clean[0].date, clean[clean.length - 1].date) + 1;
+  const IDEAL_SPAN_DAYS = 14;
+  const adherencePct = clean.length / spanDays;
+  if (spanDays > IDEAL_SPAN_DAYS * 1.5 || adherencePct < 0.5) {
+    return {
+      newExpenditure: profile.learnedExpenditure || profile.tdee,
+      delta: 0,
+      explanation: `Only ${clean.length} of the last ${spanDays} days were logged consistently — need more regular logging before this is trusted.`,
+      lowAdherence: true,
+    };
+  }
 
   const avgCalIn = mean(clean.map(l => l.calories));
 
@@ -698,7 +717,16 @@ export function generateInsights(
 
   // 1. Metabolic mirror
   const truth = runTruthCheck(dailyLogs, profile);
-  if (truth && truth.delta !== 0) {
+  if (truth && truth.lowAdherence) {
+    insights.push({
+      id: `metabolic-adherence-${today}`,
+      date: today,
+      type: 'metabolic',
+      title: 'Inconsistent Logging',
+      body: truth.explanation,
+      details: `The brain needs weight + calories logged densely across roughly a 14-day window to trust a correction — entries scattered too thin across a much wider span get skipped rather than risk a confident adjustment off stale data. Log more consistently and this will resume automatically.`,
+    });
+  } else if (truth && truth.delta !== 0) {
     insights.push({
       id: `metabolic-${today}`,
       date: today,
@@ -1076,4 +1104,49 @@ export function checkGoalSafety(
   }
 
   return noop;
+}
+
+// ——————————————————————————————————————————————
+// 12. GOAL COMPLETION — auto-switch to maintenance, ask for a new target
+// ——————————————————————————————————————————————
+
+export interface GoalCompletionResult {
+  insight: BrainInsight | null;
+  profileUpdates: Partial<Profile>;
+}
+
+const GOAL_COMPLETION_TOLERANCE_KG = 0.5;
+
+/**
+ * Once current weight is within ~0.5kg of targetWeight, there's nothing
+ * left for a bulk/cut surplus or deficit to do — leaving it running would
+ * just keep pushing weight past the goal. Switches goal to 'maintain'
+ * automatically and raises a one-time insight asking the user to set a new
+ * target; if they don't, maintenance just continues indefinitely (not an
+ * error state — that's the deliberate fallback, not a nag loop). Fires once
+ * per goal (goalCompletionHandled), reset by goal-editor.tsx whenever the
+ * user sets a new one.
+ */
+export function checkGoalCompletion(profile: Profile): GoalCompletionResult {
+  const noop: GoalCompletionResult = { insight: null, profileUpdates: {} };
+
+  if (profile.goal === 'maintain') return noop;
+  if (profile.targetWeight == null) return noop;
+  if (profile.goalCompletionHandled) return noop;
+
+  const diff = Math.abs(profile.weight - profile.targetWeight);
+  if (diff > GOAL_COMPLETION_TOLERANCE_KG) return noop;
+
+  const today = localDateStr();
+  return {
+    insight: {
+      id: `goal-complete-${today}`,
+      date: today,
+      type: 'goal-complete',
+      title: 'Goal Weight Reached',
+      body: `You're within ${GOAL_COMPLETION_TOLERANCE_KG}kg of your ${profile.targetWeight}kg target, so we've switched you to Maintenance calories. Head to Goal Editor to set a new target — otherwise we'll just keep holding you steady here.`,
+      details: `Current weight ${profile.weight}kg vs. target ${profile.targetWeight}kg (${diff.toFixed(1)}kg away) — within the ${GOAL_COMPLETION_TOLERANCE_KG}kg completion tolerance. Goal changed from ${profile.goal} to maintain automatically; surplus/deficit sizing is paused until a new target is set via the goal editor.`,
+    },
+    profileUpdates: { goal: 'maintain', goalCompletionHandled: true },
+  };
 }

@@ -63,6 +63,10 @@ export default function GoalEditorScreen() {
       lastManualPlanEditDate: today,
       goalWarningIssuedAt: undefined,
       goalWarningReason: undefined,
+      // A fresh goal (even back to the same style) deserves its own
+      // completion check — otherwise reaching it a second time would stay
+      // silent forever since the flag was already used up on the last one.
+      goalCompletionHandled: undefined,
     });
     setSaving(false);
     showAlert('Goal updated', `New daily budget: ${preview.calorieBudget} kcal`, [{ text: 'OK', onPress: () => router.back() }]);

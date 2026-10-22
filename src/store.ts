@@ -36,6 +36,10 @@ export interface Profile {
   goalWarningReason?: 'overeating' | 'behind_schedule'; // which check raised it — determines what auto-correcting means
   goalAutoCapped?: boolean; // true once the brain has auto-corrected an unsafe surplus/deficit or timeline
   lastManualPlanEditDate?: string; // stamped whenever the user edits goal/calories themselves — cancels a pending warning
+  // Goal-completion state (see checkGoalCompletion in brain.ts) — set once
+  // reaching targetWeight auto-switches goal to 'maintain', so it only fires
+  // once per goal until the user sets a new one via goal-editor.
+  goalCompletionHandled?: boolean;
   // Health Connect (Android) / Apple Health (iOS) bridge — see src/lib/health.ts
   healthSyncEnabled?: boolean;
   // Local reminder notifications — see src/lib/notifications.ts
@@ -234,7 +238,7 @@ export interface EpochSnapshot {
 export interface BrainInsight {
   id: string;
   date: string;
-  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion' | 'goal-safety' | 'regional-fat' | 'imbalance';
+  type: 'metabolic' | 'performance' | 'deload' | 'plateau' | 'nutrient' | 'suggestion' | 'goal-safety' | 'regional-fat' | 'imbalance' | 'goal-complete';
   title: string;
   body: string; // short, plain-language — always shown
   details?: string; // the full numbers/reasoning — shown behind a "Why?" toggle

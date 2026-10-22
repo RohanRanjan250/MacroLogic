@@ -69,24 +69,40 @@ export async function cancelAllReminders() {
   try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch {}
 }
 
-function mealBucket(time: string): 'breakfast' | 'lunch' | 'dinner' {
+type MealId = 'breakfast' | 'lunch' | 'dinner';
+
+function mealBucket(time: string): MealId {
   const hour = parseInt(time.split(':')[0], 10) || 0;
   if (hour < 11) return 'breakfast';
   if (hour < 17) return 'lunch';
   return 'dinner';
 }
 
-const MEAL_WINDOWS: { id: 'breakfast' | 'lunch' | 'dinner'; hour: number; minute: number; body: string }[] = [
+const MEAL_WINDOWS: { id: MealId; hour: number; minute: number; body: string }[] = [
   { id: 'breakfast', hour: 10, minute: 0, body: "Logged breakfast yet? A quick log keeps the brain accurate." },
   { id: 'lunch', hour: 14, minute: 30, body: "Don't forget to log lunch." },
   { id: 'dinner', hour: 21, minute: 0, body: "Log dinner before you wrap up the day." },
 ];
+// End-of-day catch-all — only fires if something from above is still
+// missing by this time, naming everything still outstanding in one go.
+const END_OF_DAY = { id: 'end-of-day', hour: 22, minute: 30 };
+
+function joinNames(ids: MealId[]): string {
+  if (ids.length === 1) return ids[0];
+  if (ids.length === 2) return `${ids[0]} and ${ids[1]}`;
+  return `${ids.slice(0, -1).join(', ')}, and ${ids[ids.length - 1]}`;
+}
 
 /**
  * Re-evaluates today's meal reminders — call this whenever the dashboard
- * mounts or today's log changes. Skips any window that's already been
- * logged (by entry time-of-day) or already passed, and always cancels +
- * reschedules rather than assuming yesterday's schedule is still right.
+ * mounts or today's log changes. Always cancels + reschedules rather than
+ * assuming an earlier schedule is still right.
+ *
+ * A window whose time already passed unlogged isn't fired on its own (it's
+ * in the past) — instead it's folded into the next window that's still
+ * upcoming, e.g. a missed lunch shows up inside the dinner reminder as
+ * "Log today's lunch and dinner — both still missing." A final end-of-day
+ * check lists anything still outstanding after dinner's own window too.
  */
 export async function refreshMealReminders(todayLog: DailyLog | undefined) {
   const Notifications = loadNotifications();
@@ -94,19 +110,46 @@ export async function refreshMealReminders(todayLog: DailyLog | undefined) {
   try {
     const loggedBuckets = new Set((todayLog?.foodEntries || []).map(e => mealBucket(e.time)));
     const now = new Date();
+
     for (const w of MEAL_WINDOWS) {
-      const identifier = `meal-reminder-${w.id}`;
-      await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => {});
+      await Notifications.cancelScheduledNotificationAsync(`meal-reminder-${w.id}`).catch(() => {});
+    }
+    await Notifications.cancelScheduledNotificationAsync(`meal-reminder-${END_OF_DAY.id}`).catch(() => {});
+
+    const carriedForward: MealId[] = [];
+    for (const w of MEAL_WINDOWS) {
       if (loggedBuckets.has(w.id)) continue;
 
       const fireAt = new Date();
       fireAt.setHours(w.hour, w.minute, 0, 0);
-      if (fireAt.getTime() <= now.getTime()) continue;
+      if (fireAt.getTime() <= now.getTime()) {
+        // Already passed and still unlogged — carry it into whichever
+        // upcoming window fires next, instead of silently dropping it.
+        carriedForward.push(w.id);
+        continue;
+      }
+
+      const names = [...carriedForward, w.id];
+      const body = names.length > 1
+        ? `Log today's ${joinNames(names)} — still missing.`
+        : w.body;
 
       await Notifications.scheduleNotificationAsync({
-        identifier,
-        content: { title: 'AuraFit', body: w.body },
+        identifier: `meal-reminder-${w.id}`,
+        content: { title: 'AuraFit', body },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fireAt, channelId: CHANNEL_ID },
+      });
+      carriedForward.length = 0; // folded into this reminder, don't repeat it again below
+    }
+
+    const stillMissing = MEAL_WINDOWS.map(w => w.id).filter(id => !loggedBuckets.has(id));
+    const eodFireAt = new Date();
+    eodFireAt.setHours(END_OF_DAY.hour, END_OF_DAY.minute, 0, 0);
+    if (stillMissing.length > 0 && eodFireAt.getTime() > now.getTime()) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: `meal-reminder-${END_OF_DAY.id}`,
+        content: { title: 'AuraFit', body: `Still missing today: ${joinNames(stillMissing)}. Log before the day resets.` },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: eodFireAt, channelId: CHANNEL_ID },
       });
     }
   } catch {}
